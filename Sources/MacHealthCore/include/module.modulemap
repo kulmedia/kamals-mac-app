@@ -1,0 +1,1 @@
+module MacHealthCore { header "MacHealthCore.h" export * }

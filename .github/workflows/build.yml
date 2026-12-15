@@ -1,0 +1,13 @@
+name: Build and checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native app
+        run: ./build.sh
+      - name: Verify sensor decoding and counter maths
+        run: ./test.sh
