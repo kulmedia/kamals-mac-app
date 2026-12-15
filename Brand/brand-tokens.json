@@ -1,0 +1,30 @@
+{
+  "name": "Kamal's Mac App",
+  "credit": "Code by Kulmedia",
+  "tagline": "See the signals. Understand your Mac.",
+  "colors": {
+    "Graphite": "#080C10",
+    "Panel": "#151925",
+    "Signal Purple": "#B38BFA",
+    "Electric Cyan": "#6FE1F6",
+    "White": "#F5F6FA",
+    "Muted": "#ADB6C6",
+    "Warm Signal": "#FFAB43"
+  },
+  "fonts": {
+    "native": "system SF Pro",
+    "web": "-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
+    "portable": "Arial / Helvetica",
+    "display": "DIN Alternate Bold when locally licensed"
+  },
+  "radii": {
+    "outer": 24,
+    "inset": 16,
+    "control": 11
+  },
+  "status": {
+    "platform": "Intel / macOS 14+",
+    "release": "v0.3 unsigned development preview",
+    "demo": "Simulated data / staged demo"
+  }
+}

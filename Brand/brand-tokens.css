@@ -1,0 +1,12 @@
+:root{
+  --graphite: #080C10;
+  --panel: #151925;
+  --signal-purple: #B38BFA;
+  --electric-cyan: #6FE1F6;
+  --white: #F5F6FA;
+  --muted: #ADB6C6;
+  --warm-signal: #FFAB43;
+  --radius-outer:24px;
+  --radius-inset:16px;
+  --radius-control:11px;
+}
