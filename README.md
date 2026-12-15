@@ -2,33 +2,51 @@
 
 **Know what your Mac is doing. Understand what needs attention.**
 
-Kamal’s Mac App is a lightweight, open-source health dashboard for macOS. It brings CPU activity, thermal pressure, memory, battery, charger information, storage and process activity into a native interface, with Intel Macs as the first priority.
+A native, open-source Mac health dashboard: Intel first, local by default, read-only with respect to system settings and maintenance.
 
-**Code by Kulmedia** · [MIT License](LICENSE) · **Early development: v0.2**
+**Code by Kulmedia** · [MIT License](LICENSE) · **v0.3 development preview** · macOS 14+
 
-The app reads system information without changing system settings. Every displayed number comes from a live read; unavailable readings stay unavailable. There is no automatic cleaning, fan control, process termination or background maintenance.
+## Two dashboard views
 
-## Available now
+Switch between **Dashboard**, with equal-height metric cards, and **Cockpit**, with a performance-car-inspired instrument cluster. Both show the same real readings. Click a card or its expand button for a live detail view; click outside, press Escape or choose Close to return. Dark graphite surfaces, restrained shadows, inset corners, neon purple/cyan highlights and bold readings carry through every page.
 
-- CPU load and macOS thermal pressure; CPU speed limit when macOS exposes it.
-- RAM usage estimate and compressed memory.
-- Battery percentage, charging state, reported condition and cycle count when accessible.
-- macOS-reported adapter watts and estimated battery power when accessible. Adapter capability is distinct from measured draw or a verified USB-C negotiation.
-- Home volume capacity/free space and network rates on active `en*` interfaces.
-- Accessible process CPU and memory, with Bitdefender and Contacts-related names brought forward when observed.
-- Experimental read-only Intel AppleSMC temperature/fan reader, including fan 0 and fan 1. Missing or denied channels are labelled unavailable.
-- On-demand temperature/fan channel discovery and bounded, read-only user-cache size review.
-- Native sidebar, About section, system appearance and Swift Charts history since launch.
+No simulated values are used in the app. Unavailable readings stay unavailable.
+
+## Monitoring and detailed pages
+
+| Page | Current functionality |
+|---|---|
+| Overview | CPU load, macOS speed limits and thermal state, highest valid sampled CPU probe, both fans, battery, RAM, storage and Wi-Fi. |
+| Activity | Accessible process CPU/resident memory, top processes and named Bitdefender/Contacts observations. No quit or force-quit actions. |
+| Memory | Active, wired, compressor, inactive, free, speculative and purgeable bytes; swap use; largest accessible RAM users; observational memory advice. Categories overlap and are not summed as a pressure score. |
+| Sensors | Best-effort Intel SMC temperatures/fans, on-demand raw channel inventory, valid-sample min/max/average/count and last-seen timestamps since launch. |
+| Storage | Home-volume capacity/free space and macOS important/opportunistic availability; chosen-folder analysis; largest encountered files. Shared APFS capacity is not summed. |
+| Network | Wi-Fi transmit link rate, RSSI/noise/channel where exposed, dedicated Wi-Fi upload/download traffic, aggregate active en* traffic, and an optional user-triggered 5 MB internet download estimate. |
+| Devices | On-demand visible mounted volumes and USB host devices. Internal/external classification where available. Not a complete Bluetooth/Thunderbolt inventory. No serial numbers collected. |
+| Programs | On-demand installed app inventory, allocated bundle size per app and measured total, largest-first sorting, search and relative size bars. Partial batches can be continued. Excludes support files and apps outside scanned folders. |
+| Printers | Manual configured CUPS queue inventory and default/queue state; no jobs or configuration changes. |
+| Antivirus | Known-vendor presence matching and limited process observations; does not verify active protection or assess XProtect. |
+| CPU check | Optional one-worker ten-second load check with conservative sampled-temperature guards, Stop and a local report. No automatic stress testing. |
+| Health | Battery condition/cycles/power, memory observations, read-only cache-size review and maintenance guidance. |
+| Diagnostics | Allowlisted JSON report preview before saving. Process names/PIDs, network names/addresses, usernames, file paths, file inventories and device identifiers are omitted. Reports still contain system metrics. |
+| About | Code by Kulmedia, MIT licence and platform/privacy information. |
+
+Adapter watts are macOS-reported capability, not measured consumption or an independently verified USB-C contract. A CPU speed limit does not establish its cause. CPU proximity may be substantially lower than other CPU probes. GPU temperature is separate from GPU utilisation, which remains unavailable.
 
 ## Lightweight by design
 
-No web runtime, third-party runtime dependencies, analytics, privileged helper, login item or daemon. One 5-second sampling schedule while the app is active, process sampling every third update, timer tolerance, no continuous animation, and at most 720 points per chart. Sampling pauses when the app is inactive; closing the window quits the app. Cache review and sensor discovery run only when requested.
+- Optimised native SwiftUI/Swift Charts build, no web runtime or third-party runtime dependencies.
+- One 5-second schedule while active; process collection every third sample. Inactive sampling pauses. Closing the window quits the app.
+- Chart history is capped at 720 points per series, stored in memory. Graphs separate inactive periods rather than inventing missing data.
+- No continuous gauge animations, telemetry, privileged helper, login item or daemon.
+- Folder scans, cache review, device refresh and sensor discovery are on demand. Folder analysis is capped at 20,000 entries / roughly 5 seconds, supports cancellation and labels partial results. Cache review uses a 10,000-entry / roughly 3-second cap.
+- No file deletion, memory purging, fan overrides, automatic repairs, account changes or settings writes. The only user-requested document write is saving a reviewed diagnostic report.
 
-These are design choices, not a claim of a measured energy budget. Full GUI CPU, memory, wakeups and energy profiling on physical Intel hardware remains required.
+Full-window CPU, wakeups, memory and energy budgets still require broader profiling; lightweight design choices are not a measured performance guarantee.
 
 ## Build and run
 
-Requires macOS 14+ and Apple’s Swift 6 toolchain (Swift 5 language mode). Intel is the current sensor priority. The code does not require downloading a monitoring package.
+Requires Apple’s Swift 6 toolchain, using Swift 5 language mode. The distributed local build targets Intel. Apple silicon sensors are not implemented.
 
 ```sh
 git clone https://github.com/kulmedia/kamals-mac-app.git
@@ -37,23 +55,22 @@ cd kamals-mac-app
 open ../KamalsMacApp.app
 ```
 
-The build creates a local unsigned app beside the repository. Distribution signing and notarisation are not implemented. You can also open `Package.swift` in Xcode or use `swift run KamalsMacApp`.
+The generated app is unsigned and not notarised. A signed public installer/DMG is not available yet. Do not disable security protections to run a development build.
 
-Run checks with `./test.sh`. For a read-only command-line sample, run `../KamalsMacApp.app/Contents/MacOS/KamalsMacApp --probe`. The probe prints local machine/process data: review and redact it before sharing.
+Open `Package.swift` in Xcode or use `swift run KamalsMacApp` for development. Run `./test.sh` for checks covering counter arithmetic, sensor decoding/statistics, memory observations, diagnostic redaction, bounded folder analysis, app-size measurement and CPU-check guards (without running a stress workload). GitHub Actions builds/checks the Intel source and packages a workflow artifact when successful.
 
-## Current limits
+The optional `--probe` command prints a local sample, including process names/PIDs and Wi-Fi information when exposed. Unlike the Diagnostics page, this developer probe is **not redacted**. Do not publish it without review.
 
-Live CPU, RAM, battery, storage and process collection succeeded. The native app also read valid temperatures, both fans, macOS CPU speed limit and adapter capability on a MacBookPro15,1. The restricted command-line session denied SMC access, confirming the unavailable-state fallback. Wider hardware and measurement validation is still required. GPU utilisation/power, disk throughput and CPU frequency are not implemented. There is no persistent history, export UI, alerting, menu bar mode, cache deletion or installable release yet.
+## Privacy and network use
 
-The interface uses macOS system controls and adapts to system appearance on supported Intel operating systems. It does not require the latest macOS or claim to reproduce newer OS-only materials on older hardware.
+Routine monitoring stays on the Mac. The optional download-estimate button contacts `https://speed.cloudflare.com/__down?bytes=5000000`; Cloudflare receives your IP and request metadata. It downloads 5 MB, uses an ephemeral session, does not upload a test payload or send app diagnostics, supports cancellation and times out. No test runs automatically. It is a short transfer estimate including connection overhead, not a full ISP speed assessment.
 
-## Roadmap
+Wi-Fi names and signal information may be unavailable because of macOS privacy restrictions. The app does not request location access or change permissions. Diagnostic export never uploads a report.
 
-1. Validate Intel sensors and CPU limit/charger semantics on physical hardware; profile resource use.
-2. Add GPU/disk readers, a fuller sensor map, min/max/averages and stale-reading handling.
-3. Add bounded local history, exports, alerts, menu bar mode and diagnostics.
-4. Add reviewed storage/cache candidates and app leftovers, with exact paths and explicit final confirmation before removal.
-5. Consider targeted repair tools and health reminders. No blanket scheduled cleanup, memory purging or automatic snapshot deletion.
-6. Publish signed, notarised releases and a DMG; add Apple silicon through a separate sensor provider after Intel validation.
+## Current limits and roadmap
+
+Initial physical validation is on MacBookPro15,1. Intel SMC is an undocumented, read-only protocol; channels/encodings vary by model and permissions. Wider sensor and resource validation is ongoing.
+
+GPU utilisation/power, disk throughput and CPU frequency remain unavailable. Persistent multi-day history, alerts, menu bar mode, signed releases and Apple silicon providers are future work. Maintenance remains review/guidance only; no cache-clearing or repair actions are implemented. This is not a replacement for a verified backup or hardware diagnosis.
 
 [User guide](docs/USER_GUIDE.md) · [Tool and OnyX research](docs/RESEARCH.md) · [Contributing](CONTRIBUTING.md)

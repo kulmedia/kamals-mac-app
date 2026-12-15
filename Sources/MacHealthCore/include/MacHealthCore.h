@@ -14,4 +14,8 @@ double mm_smc_read(const char *key);
 int mm_smc_key_count(void);
 int mm_smc_key_at(int index, char *out);
 double mm_decode(const char *type, const unsigned char *bytes, unsigned size);
+// Local configured printer queues only; no jobs, device URIs or serial numbers.
+typedef struct { char name[256];char info[256];int is_default;int state; } MMPrinter;
+int mm_printers(MMPrinter *out,int capacity);
+
 #endif

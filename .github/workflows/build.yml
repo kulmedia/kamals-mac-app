@@ -9,5 +9,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build native app
         run: ./build.sh
-      - name: Verify sensor decoding and counter maths
+      - name: Verify monitoring, privacy and storage bounds
         run: ./test.sh
+      - name: Package unsigned Intel preview
+        run: ditto -c -k --keepParent ../KamalsMacApp.app KamalsMacApp-Intel.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KamalsMacApp-Intel
+          path: KamalsMacApp-Intel.zip

@@ -11,11 +11,13 @@ struct SensorReading: Identifiable, Codable { var id: String; var value: Double?
 struct Reading: Codable {
  var date = Date(); var model = "Unknown Mac"; var cpu: Double?; var cpuLimit: Double?; var thermal = "Unavailable"
  var memory: Double?; var totalMemory = Double(ProcessInfo.processInfo.physicalMemory); var compressed: Double?
+ var activeMemory:Double?;var inactiveMemory:Double?;var wiredMemory:Double?;var freeMemory:Double?;var speculativeMemory:Double?;var purgeableMemory:Double?;var swapUsed:Double?;var swapTotal:Double?
  var battery: Double?; var batteryState = "Unavailable"; var batteryHealth = "Unavailable"; var cycles: Double?
  var adapterWatts: Double?; var batteryWatts: Double?
  var storageFree: Double?; var storageTotal: Double?
  var sensors: [SensorReading] = []; var processes: [ProcessReading] = []; var processDate: Date?; var processStatus = "Waiting for sample"
- var networkDown: Double?; var networkUp: Double?
+ var networkDown: Double?; var networkUp: Double?;var wifiDown:Double?;var wifiUp:Double?
+ var wifi=WiFiReading()
  var smcAvailable = false
 }
 func finite(_ value: Double) -> Double? { value.isFinite ? value : nil }
@@ -27,12 +29,14 @@ actor Collector {
  private var lastProcesses: [ProcessReading] = []; private var processDate: Date?; private var processStatus = "Waiting for sample"
  private var count = 0; private var smcStarted = false; private var smcConnected = false
  func collect() -> Reading {
- var r = Reading(); var size = 0
+ var r = Reading(); r.wifi=WiFiReading.read(); var size = 0
  if sysctlbyname("hw.model",nil,&size,nil,0)==0,size>0 { var data=[CChar](repeating:0,count:size); if sysctlbyname("hw.model",&data,&size,nil,0)==0 {r.model=String(cString:data)} }
  var cpu = MMCPU()
  if mm_cpu(&cpu) != 0 { if let old=previousCPU { let busy=delta32(cpu.user,old.user)+delta32(cpu.system,old.system)+delta32(cpu.nice,old.nice); let total=busy+delta32(cpu.idle,old.idle); if total>0 {r.cpu=Double(busy)/Double(total)*100} }; previousCPU=cpu }
  var mem=MMMemory()
- if mm_memory(&mem) != 0 { r.memory=Double(mem.active+mem.wired+mem.compressed);r.compressed=Double(mem.compressed) }
+ if mm_memory(&mem) != 0 { r.memory=Double(mem.active+mem.wired+mem.compressed);r.compressed=Double(mem.compressed);r.activeMemory=Double(mem.active);r.inactiveMemory=Double(mem.inactive);r.wiredMemory=Double(mem.wired);r.freeMemory=Double(mem.free);r.speculativeMemory=Double(mem.speculative);r.purgeableMemory=Double(mem.purgeable) }
+ var swap=xsw_usage();var swapSize=MemoryLayout<xsw_usage>.size
+ if sysctlbyname("vm.swapusage",&swap,&swapSize,nil,0)==0 {r.swapUsed=Double(swap.xsu_used);r.swapTotal=Double(swap.xsu_total)}
  r.thermal = [0:"Nominal",1:"Fair",2:"Serious",3:"Critical"][ProcessInfo.processInfo.thermalState.rawValue] ?? "Unknown"
  var status: Unmanaged<CFDictionary>?
  if IOPMCopyCPUPowerStatus(&status)==kIOReturnSuccess, let dict=status?.takeRetainedValue() as? [String:Any] {r.cpuLimit=(dict["CPU_Speed_Limit"] as? NSNumber)?.doubleValue}
@@ -61,6 +65,7 @@ actor Collector {
  if getifaddrs(&ptr)==0 { defer {freeifaddrs(ptr)};var current:[String:(UInt64,UInt64)]=[:];var node=ptr
  while let p=node {let v=p.pointee;defer{node=v.ifa_next};guard let addr=v.ifa_addr,Int32(addr.pointee.sa_family)==AF_LINK,let raw=v.ifa_data else{continue};let name=String(cString:v.ifa_name);guard name.hasPrefix("en"),v.ifa_flags & UInt32(IFF_UP) != 0 else{continue};let data=raw.assumingMemoryBound(to:if_data.self).pointee;current[name]=(UInt64(data.ifi_ibytes),UInt64(data.ifi_obytes))}
  if let before=networkTime,now>before {var down:UInt64=0,up:UInt64=0;var matched=false;for (key,v) in current {if let old=previousNetwork[key],v.0>=old.0,v.1>=old.1 {down += v.0-old.0;up += v.1-old.1;matched=true}};if matched {r.networkDown=Double(down)/(now-before);r.networkUp=Double(up)/(now-before)}}
+ if let before=networkTime,now>before,let value=current[r.wifi.name],let old=previousNetwork[r.wifi.name],value.0>=old.0,value.1>=old.1 {r.wifiDown=Double(value.0-old.0)/(now-before);r.wifiUp=Double(value.1-old.1)/(now-before)}
  previousNetwork=current;networkTime=now
  }
  if count % 3 == 0 {

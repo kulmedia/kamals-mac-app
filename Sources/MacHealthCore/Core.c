@@ -59,3 +59,14 @@ double mm_decode(const char *type,const unsigned char *b,unsigned n){
 double mm_smc_read(const char *key){if(!key||strlen(key)!=4)return NAN;SMCData in={0},out={0};in.key=four(key);in.command=9;if(!call(&in,&out)||out.info.size>32)return NAN;in.info=out.info;in.command=5;if(!call(&in,&out))return NAN;char type[5]={(char)(in.info.type>>24),(char)(in.info.type>>16),(char)(in.info.type>>8),(char)in.info.type,0};return mm_decode(type,out.bytes,in.info.size);}
 int mm_smc_key_count(void){double n=mm_smc_read("#KEY");return isfinite(n)&&n>0&&n<10000?(int)n:0;}
 int mm_smc_key_at(int index,char *key){SMCData in={0},out={0};in.command=8;in.data=index;if(!call(&in,&out))return 0;key[0]=out.key>>24;key[1]=out.key>>16;key[2]=out.key>>8;key[3]=out.key;key[4]=0;return 1;}
+#include <cups/cups.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+int mm_printers(MMPrinter *out,int capacity){
+ cups_dest_t *dests=NULL;http_t *http=httpConnect2(cupsServer(),ippPort(),NULL,AF_UNSPEC,HTTP_ENCRYPTION_IF_REQUESTED,1,3000,NULL);if(!http)return -1;httpSetTimeout(http,3,NULL,NULL);int n=cupsGetDests2(http,&dests);ipp_status_t status=cupsLastError();httpClose(http);if(n<0 || (n==0 && status>=IPP_STATUS_ERROR_BAD_REQUEST))return -1;int count=n<capacity?n:capacity;
+ for(int i=0;i<count;i++){memset(&out[i],0,sizeof(out[i]));snprintf(out[i].name,sizeof(out[i].name),"%s",dests[i].name?dests[i].name:"");const char *info=cupsGetOption("printer-info",dests[i].num_options,dests[i].options);snprintf(out[i].info,sizeof(out[i].info),"%s",info?info:"");const char *state=cupsGetOption("printer-state",dests[i].num_options,dests[i].options);out[i].state=state?atoi(state):0;out[i].is_default=dests[i].is_default;}
+ cupsFreeDests(n,dests);return count;
+}
+#pragma clang diagnostic pop

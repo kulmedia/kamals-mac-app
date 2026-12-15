@@ -31,4 +31,4 @@ The user chose **Kamal’s Mac App**. Repository slug: `kamals-mac-app`; executa
 
 ## Design and compatibility
 
-[Apple’s current macOS design](https://www.apple.com/os/macos/) emphasises readable native controls and refined glass materials. Keep native navigation and system appearance, with purple/cyan accents and restrained surfaces. Intel compatibility takes priority over requiring a newer Apple-silicon-only OS. This build uses the installed SDK and macOS 14+ controls; newer-only visual APIs are not implemented.
+[Apple’s current macOS design](https://www.apple.com/os/macos/) emphasises readable native controls and refined glass materials. Keep native navigation, with app-local dark graphite, neon purple/cyan accents and restrained surfaces, as requested. Intel compatibility takes priority over requiring a newer Apple-silicon-only OS. This build uses the installed SDK and macOS 14+ controls; newer-only visual APIs are not implemented.
