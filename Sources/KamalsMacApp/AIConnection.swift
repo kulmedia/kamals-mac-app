@@ -1,12 +1,14 @@
+import Foundation
 import SwiftUI
 import AppKit
 
 @MainActor final class AIConnection:ObservableObject {
  @Published var enabled=false
- @Published var scopes:Set<AIDataScope>=[]
- @Published var processNames=false
+ @Published var scopes:Set<AIDataScope>=[] {didSet{saveChoices()}}
+ @Published var processNames=false {didSet{saveChoices()}}
  @Published var status="Sharing is off. No measurements are available to MCP."
- init(){MCPExport.revoke()}
+ init(){MCPExport.revoke();if let data=LocalPreferences.defaults.data(forKey:"ai.savedChoices"),let saved=try? JSONDecoder().decode(SavedAIChoices.self,from:data){scopes=Set(saved.categories.compactMap(AIDataScope.init(rawValue:)));processNames=saved.processNames && scopes.contains(.processes)}}
+ private func saveChoices(){if let data=try? JSONEncoder().encode(SavedAIChoices(categories:scopes.map(\.rawValue).sorted(),processNames:processNames)){LocalPreferences.defaults.set(data,forKey:"ai.savedChoices")}}
  func update(_ monitor:Monitor) {
   guard enabled,!scopes.isEmpty,!monitor.paused,monitor.hasSample,
         Date().timeIntervalSince(monitor.reading.date)<10 else {
@@ -36,7 +38,7 @@ struct AIConnectionView:View {
     Note(text:"Optional MCP connection · no built-in AI model. A compatible AI client can read only the measurements you select below. It cannot run scans, stress tests, commands or repairs through this connection.")
     Toggle("Allow AI access this session",isOn:$ai.enabled).toggleStyle(.switch).tint(purple)
     Text(ai.status).font(.callout).foregroundStyle(ai.enabled ? cyan:muted).fixedSize(horizontal:false,vertical:true)
-    Note(text:"Sharing resets to off when the app starts. Turning it off removes the snapshot immediately. Data already received by an AI client cannot be recalled.")
+    Note(text:"Your category and process-name choices are saved locally. Sharing itself always starts off. Turning it off removes the snapshot immediately. Data already received by an AI client cannot be recalled.")
    }.padding(22).background(panel,in:RoundedRectangle(cornerRadius:26)).overlay(RoundedRectangle(cornerRadius:26).stroke(purple.opacity(0.35)))
    VStack(alignment:.leading,spacing:16){
     HStack{Text("Choose what the AI can see").font(.headline);Spacer();Button("Select all"){ai.scopes=Set(AIDataScope.allCases);ai.processNames=false};Button("Deselect all"){ai.scopes=[];ai.processNames=false}}

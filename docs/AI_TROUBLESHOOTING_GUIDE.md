@@ -2,7 +2,7 @@
 
 A practical guide to evidence, explanations and user-reviewed fixes with Kamal's Mac App.
 
-Code by Kulmedia | Intel edition | App v0.4 test preview | 16 December 2026
+Code by Kulmedia | Intel edition | App v0.5 test preview | 16 December 2026
 
 This is a separate AI troubleshooting handbook. The full app description and visual lookbook will be refreshed for the Apple silicon version. The current downloadable app targets Intel Macs running macOS 14 or later. Apple silicon sensor support is future work.
 
@@ -20,7 +20,7 @@ Hardware defects, damaged batteries, failing storage and some software faults ne
 
 ## 02. Get the app and connect your AI
 
-Download the **v0.4 Intel test installer** from [the project page](https://kulmedia.com/kamals-mac-app/). Quit an older running copy first. In Finder, select the package and press **Command + O**, or double-click it. Follow Installer to place KamalsMacApp in Applications. The package may request administrator authentication; the MCP connection itself does not request elevated privileges.
+Download the **v0.5 Intel test installer** from [the project page](https://kulmedia.com/kamals-mac-app/). Quit an older running copy first. In Finder, select the package and press **Command + O**, or double-click it. Follow Installer to place KamalsMacApp in Applications. The package may request administrator authentication; the MCP connection itself does not request elevated privileges.
 
 The test app and installer are unsigned and not notarised. Command + O opens a file; it does not override security checks. Only proceed with a download you intended to obtain and trust. Use [Apple's opening guidance](https://support.apple.com/en-us/102445); do not disable protections globally or continue past a malware warning.
 
@@ -56,7 +56,7 @@ Start with the smallest set of categories that answers the question. You can add
 | Network activity | Network traffic totals | Review the local Network page |
 | A named antivirus or sync process | Processes | Explicit process-name consent |
 
-The eight category switches are CPU, sensors, memory, battery, storage, network, processes and history. History only includes its underlying CPU, temperature or memory series if that category is also selected. It contains at most 120 recent points per permitted series.
+The nine category switches are CPU, sensors, memory, battery, storage, network, processes, history and hardware. Hardware shares best-effort GPU utilisation and disk activity only when selected. Category/name choices persist locally; master sharing always starts off. History only includes its underlying CPU, temperature or memory series if that category is also selected. It contains at most 120 recent points per permitted series.
 
 The process list contains up to 20 accessible rows sorted by CPU. Without names, rows are labelled Process 1, Process 2 and so on. These labels can change between samples and must not be treated as stable identities. Sharing names can reveal which applications you use; turn that option on only if a named-process investigation needs it.
 
@@ -109,7 +109,7 @@ If an AI asks for passwords, account tokens, full personal documents or broad co
 
 CPU and network rates come from counter differences. Process rows are refreshed every third five-second sample and carry a separate timestamp; they may be older than the main reading. Ask the AI to state both times when comparing them.
 
-`null` means unavailable, not zero. A legitimate zero fan RPM or zero traffic is different. GPU utilisation, disk throughput and CPU frequency are not currently provided; GPU temperature is not GPU utilisation. No prompt can make an unsupported sensor trustworthy.
+`null` means unavailable, not zero. A legitimate zero fan RPM or zero traffic is different. Best-effort GPU utilisation and aggregate disk throughput may be provided when the Hardware category is selected and supported. GPU power and live CPU frequency remain unavailable; nominal clock is a specification and GPU temperature is not GPU utilisation. No prompt can make an unsupported sensor trustworthy.
 
 Units matter: bytes and bits differ by eight; Mbps is not MB/s. Decimal GB and binary GiB differ. Shared memory and APFS capacity also make some figures non-additive. Ask for units and assumptions before comparing numbers from different tools.
 
@@ -209,7 +209,7 @@ Use comparable before/after periods. Note workload, power, accessories and the a
 
 Record: date/time; app/macOS version; symptom; categories shared; observations; hypothesis; proposed action; your decision; action actually performed; before/after result; reversal if needed; and next step. Keep sensitive identifiers out of a public report. The app's Diagnostics page can preview a separate allowlisted report before you save it; it does not automatically upload one through MCP.
 
-The v0.4 app's normal graphs are capped in-memory session history. MCP shares at most the last 120 permitted points per series. There is no persistent 30-day history, automatic alerting or proof of long-term improvement. Save a reviewed note if you need continuity after quitting.
+The v0.5 app keeps capped session graphs and separately configurable numeric minute history for up to 30 days / 43,200 rows. MCP still shares only the last 120 permitted session points per series, not the database. History offers raw CSV export; opt-in alerts and menu bar/background mode are available. None proves long-term improvement. Gaps remain gaps when sampling pauses.
 
 **Fictional worked example:** a video export is associated with high CPU and fast fans. You save work and let that export finish. Later, CPU and heat fall. The evidence supports an association with the workload and cooling afterward; it does not show that a repair was performed or that every thermal issue is resolved. This example contains simulated circumstances, not a reading from your Mac.
 
@@ -263,7 +263,7 @@ For more trial scenarios, see [the saved test prompts](https://github.com/kulmed
 
 ## 18. Sources and edition notes
 
-App capabilities in this guide are based on the v0.4 implementation, category controls and read-only tool allowlist. The live development trial used the app's actual stdio connection; a separate local-model inference setup was not tested. No private trial measurements appear in this public guide. All worked examples are explicitly fictional.
+App capabilities in this guide are based on the v0.5 implementation, category controls and read-only tool allowlist. The live development trial used the app's actual stdio connection; a separate local-model inference setup was not tested. No private trial measurements appear in this public guide. All worked examples are explicitly fictional.
 
 Apple guidance was checked on 16 December 2026. Menu labels and procedures can vary by macOS release; select the version matching your Mac on Apple's guide pages. The current Intel app does not claim Apple silicon sensor compatibility. A full description/lookbook refresh is reserved for that future version.
 

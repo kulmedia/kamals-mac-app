@@ -19,6 +19,8 @@ struct Reading: Codable {
  var networkDown: Double?; var networkUp: Double?;var wifiDown:Double?;var wifiUp:Double?
  var wifi=WiFiReading()
  var smcAvailable = false
+ var gpuPercent:Double?;var nominalGHz:Double?;var diskReadBytesPerSecond:Double?;var diskWriteBytesPerSecond:Double?;var diskDrivers=0
+ var appCPUPercent:Double?;var appResidentBytes:Double?
 }
 func finite(_ value: Double) -> Double? { value.isFinite ? value : nil }
 func delta32(_ new: UInt64, _ old: UInt64) -> UInt64 { UInt64(UInt32(truncatingIfNeeded:new) &- UInt32(truncatingIfNeeded:old)) }
@@ -28,8 +30,9 @@ actor Collector {
  private var previousProcessTime: Double?; private var previousNetwork: [String:(UInt64,UInt64)] = [:]; private var networkTime: Double?
  private var lastProcesses: [ProcessReading] = []; private var processDate: Date?; private var processStatus = "Waiting for sample"
  private var count = 0; private var smcStarted = false; private var smcConnected = false
+ private var oldDisk:DiskCounters?;private var diskTime:Double?
  func collect() -> Reading {
- var r = Reading(); r.wifi=WiFiReading.read(); var size = 0
+ var r = Reading();let footprint=AppFootprint.read();r.appCPUPercent=footprint.cpuPercent;r.appResidentBytes=footprint.residentBytes;r.wifi=WiFiReading.read(); var size = 0
  if sysctlbyname("hw.model",nil,&size,nil,0)==0,size>0 { var data=[CChar](repeating:0,count:size); if sysctlbyname("hw.model",&data,&size,nil,0)==0 {r.model=String(cString:data)} }
  var cpu = MMCPU()
  if mm_cpu(&cpu) != 0 { if let old=previousCPU { let busy=delta32(cpu.user,old.user)+delta32(cpu.system,old.system)+delta32(cpu.nice,old.nice); let total=busy+delta32(cpu.idle,old.idle); if total>0 {r.cpu=Double(busy)/Double(total)*100} }; previousCPU=cpu }
@@ -61,6 +64,8 @@ actor Collector {
  }
  if let values=try? FileManager.default.attributesOfFileSystem(forPath:NSHomeDirectory()) {r.storageFree=(values[.systemFreeSize] as? NSNumber)?.doubleValue;r.storageTotal=(values[.systemSize] as? NSNumber)?.doubleValue}
  let now=ProcessInfo.processInfo.systemUptime
+ r.gpuPercent=HardwareReader.gpuPercent();r.nominalGHz=HardwareReader.nominalGHz()
+ if let counters=HardwareReader.diskCounters(){r.diskDrivers=counters.drivers;if let old=oldDisk,let before=diskTime,old.drivers==counters.drivers{r.diskReadBytesPerSecond=HardwareReader.rate(counters.read,old.read,seconds:now-before);r.diskWriteBytesPerSecond=HardwareReader.rate(counters.written,old.written,seconds:now-before)};oldDisk=counters;diskTime=now}else{oldDisk=nil;diskTime=nil}
  var ptr: UnsafeMutablePointer<ifaddrs>?
  if getifaddrs(&ptr)==0 { defer {freeifaddrs(ptr)};var current:[String:(UInt64,UInt64)]=[:];var node=ptr
  while let p=node {let v=p.pointee;defer{node=v.ifa_next};guard let addr=v.ifa_addr,Int32(addr.pointee.sa_family)==AF_LINK,let raw=v.ifa_data else{continue};let name=String(cString:v.ifa_name);guard name.hasPrefix("en"),v.ifa_flags & UInt32(IFF_UP) != 0 else{continue};let data=raw.assumingMemoryBound(to:if_data.self).pointee;current[name]=(UInt64(data.ifi_ibytes),UInt64(data.ifi_obytes))}

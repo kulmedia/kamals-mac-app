@@ -18,7 +18,7 @@ jobs:
       - name: Build unsigned test installer
         run: |
           ./package.sh
-          cp ../Kamals-Mac-App-v0.4-Intel.pkg KamalsMacApp-Intel.pkg
+          cp ../Kamals-Mac-App-v0.5-Intel.pkg KamalsMacApp-Intel.pkg
       - uses: actions/upload-artifact@v4
         with:
           name: KamalsMacApp-Intel

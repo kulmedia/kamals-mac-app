@@ -1,0 +1,13 @@
+# Prepare the other Mac for Apple silicon development
+
+Current target: keep the Intel release available, then validate a native Apple silicon edition on real hardware. Do not use the Intel SMC key map as proof of Apple silicon temperature/fan coverage.
+
+1. On the Apple silicon Mac, install Apple's Command Line Tools/Xcode with a Swift 6 toolchain. Clone this GitHub repository in a local coding environment. Work on a separate apple-silicon branch to avoid disturbing the Intel release.
+2. Record the Mac model, chip, macOS version and toolchain version. Run `./build.sh` there; the architecture-aware script defaults to the host. Check `lipo -archs ../KamalsMacApp.app/Contents/MacOS/KamalsMacApp` returns arm64. Run `./test.sh` and the MCP integration test.
+3. Open the app and verify CPU counter deltas, memory categories, process CPU, battery/adapter reports, storage, network, local history, CSV, alerts and menu bar behaviour. Compare with macOS tools under similar workloads. Keep unsupported sensors unavailable and distinguish fanless hardware from denied/missing fan readings only when the model is verified.
+4. Develop a read-only Apple silicon sensor provider with a source/coverage map. Verify units, unavailable/zero values and each model's hardware. No helper requiring root, fan control, kernel driver, hidden elevated tool or system-setting change is to be added by default.
+5. Connect a compatible AI client to local stdio MCP, using selected categories and names off first. Client capabilities differ; verify the connection type in the client's current documentation. Run the generic prompts, refusal tests, pause/revocation/restart checks and data-minimisation checks. Never publish identifiers/raw probe output without review.
+6. Use a coding environment on that Mac to build changes. MCP only exposes read-only measurements; it does not run code, install software or perform repairs. Push changes through a reviewed GitHub branch/PR, retain passing Intel checks and document arm64 hardware results.
+7. Prepare an explicitly labelled Apple silicon test package only after suitable validation. Signed release preparation needs the developer identities/profile described in sign-and-notarize.sh. Refresh descriptions, screenshots and the full lookbook around actual tested coverage at that stage.
+
+Prompt to start the other-Mac session: “Continue Kamal's Mac App Apple silicon validation from this repository. Read docs/APPLE_SILICON_HANDOVER.md and docs/V0_5_RELEASE_GUIDE.md. Keep Intel support working, preserve read-only MCP and per-category consent, and label unavailable sensors. Begin with a native build and tests; do not change system settings or run maintenance.”

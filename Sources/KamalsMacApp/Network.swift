@@ -21,7 +21,13 @@ enum DownloadEstimate {
 }
 @MainActor final class NetworkModel:ObservableObject {
  @Published var result:SpeedResult?;@Published var running=false;@Published var error:String?
+ @Published var qualityResult:WiFiSpeedResult?;@Published var qualityRunning=false;@Published var qualityError:String?
+ private var qualityTask:Task<WiFiSpeedResult,Error>?;private var worker:WiFiSpeedWorker?
  private var task:Task<Void,Never>?
- func start(){guard !running else{return};running=true;error=nil;task=Task {do{result=try await DownloadEstimate.run()}catch{self.error=Task.isCancelled ? "Test cancelled":"Test unavailable: \(error.localizedDescription)"};running=false;task=nil}}
+ func start(){guard !running,!qualityRunning else{return};running=true;error=nil;task=Task {do{result=try await DownloadEstimate.run()}catch{self.error=Task.isCancelled ? "Test cancelled":"Test unavailable: \(error.localizedDescription)"};running=false;task=nil}}
  func cancel(){task?.cancel()}
+ func startQuality(interface:String){guard !qualityRunning,!running else{return};qualityRunning=true;qualityError=nil;qualityResult=nil;let worker=WiFiSpeedWorker();self.worker=worker;let task=Task.detached(priority:.utility){try worker.run(interface:interface)};qualityTask=task
+ Task{do{qualityResult=try await task.value}catch{qualityError=error.localizedDescription};qualityRunning=false;qualityTask=nil;self.worker=nil}}
+ func cancelQuality(){worker?.cancel();qualityTask?.cancel()}
+ func stopAll(){cancel();cancelQuality()}
 }

@@ -1,6 +1,6 @@
 # AI trial prompts and reusable website examples
 
-Code by Kulmedia · v0.4 experimental MCP connection
+Code by Kulmedia · v0.5 experimental MCP connection
 
 These are examples to test, not claims of a successful diagnosis or a tested AI-client integration. Do not publish private readings. The AI cannot change settings or perform repairs through this MCP connection.
 
