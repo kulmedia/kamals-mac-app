@@ -73,4 +73,4 @@ Initial physical validation is on MacBookPro15,1. Intel SMC is an undocumented, 
 
 GPU utilisation/power, disk throughput and CPU frequency remain unavailable. Persistent multi-day history, alerts, menu bar mode, signed releases and Apple silicon providers are future work. Maintenance remains review/guidance only; no cache-clearing or repair actions are implemented. This is not a replacement for a verified backup or hardware diagnosis.
 
-[User guide](docs/USER_GUIDE.md) · [Tool and OnyX research](docs/RESEARCH.md) · [Contributing](CONTRIBUTING.md)
+[User guide](docs/USER_GUIDE.md) · [Technical research](docs/RESEARCH.md) · [Contributing](CONTRIBUTING.md)

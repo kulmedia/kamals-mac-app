@@ -7,21 +7,20 @@ Reviewed 15 December 2026. Recommendations are for implementation planning; none
 | [Stats](https://github.com/exelban/stats) | Broad monitoring and Intel SMC coverage; MIT licence | Reference for validation; direct native providers keep this app small. No code vendored in this version. |
 | [SMCKit](https://github.com/beltex/SMCKit) | Intel SMC protocol and limitations | Research reference; legacy tooling and private API constrain distribution. No write commands exposed by this app. |
 | [smartmontools](https://github.com/smartmontools/smartmontools) | SMART/NVMe storage health | Candidate optional future diagnostic integration, subject to macOS/device access and GPL-2.0 distribution review. Not bundled; no daemon planned. |
-| [OnyX](https://www.titanium-software.fr/en/onyx.html) | Targeted maintenance with OS-specific versions | Feature reference only. Proprietary code not copied. Avoid a generic “run everything” routine. |
 | [Pearcleaner](https://github.com/alienator88/Pearcleaner) | App leftovers and understandable review flows | Source-available/fair-code terms; not an MIT dependency. Do not copy without verifying the exact licence and compatibility. |
 | [Apple storage guidance](https://support.apple.com/en-gb/102624) | Review actual storage use and unneeded files | Prefer native volume readings and an explicit file review. Cache rebuilding can consume resources. |
 | [Disk Utility](https://support.apple.com/guide/disk-utility/repair-a-storage-device-dskutl1040/mac) | Targeted filesystem checks/repair | Guidance now; no unattended repair. Back up before repair. |
 | [Apple battery condition](https://support.apple.com/guide/mac-help/check-the-condition-of-your-computers-battery-mh20865/mac) | Read system-reported condition | Present health, cycles and charging as separate facts. No charge-control or settings writes. |
 
-## Installed OnyX review
+## Maintenance design scope
 
-Inspected `/Applications/OnyX.app`, version **4.8.5**, and its English bundled help. Did not launch its scripts, run a task, change preferences or copy code/assets. These local findings are specific to that installed version.
+This project currently provides read-only investigation. The scope follows the app's own user guide and implemented controls:
 
-- **Add first:** volume information, battery/memory information, bounded cache size inventory, readable diagnostic records and file checksums on demand.
-- **Later, with exact review:** app leftovers, selective user cache removal and developer cache review. Xcode archives and old media libraries can contain valuable data; they must not be classified as disposable caches.
-- **Advanced repairs only:** Spotlight reindexing, Launch Services rebuilding and Mail rebuilding. OnyX documents that Spotlight reindexing can increase CPU heat and fan activity. Launch Services rebuilding can change document/web application associations.
-- **Keep out of automatic health routines:** APFS snapshot deletion, system-wide cache removal, clearing browser history, deleting print jobs, wallpaper resets, scheduled shutdown and settings tweaks. OnyX documents recovery consequences from snapshot deletion and temporary volume locking during filesystem verification.
-- **Audit trail:** explain exactly what an eventual maintenance action would do, record user-approved actions locally and offer cancellation where practical. Do not schedule repairs just because time has elapsed.
+- Volume, battery and memory information, bounded user-cache size review and a previewable diagnostic report are available now.
+- App bundle measurements exclude documents, caches and support files elsewhere. Allocated space is an estimate, not a promise of recoverable space.
+- Any future cleanup or repair feature needs a clearly described target and a user-reviewed action. It is not part of the current preview.
+- Automatic cache clearing, snapshot deletion, browser-history removal, print-job deletion, account changes, fan overrides and scheduled repairs are outside the current implementation.
+- Developer archives and media libraries must not be treated as disposable caches. No maintenance operation runs merely because time has elapsed.
 
 ## Naming
 
