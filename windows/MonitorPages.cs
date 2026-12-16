@@ -420,6 +420,7 @@ namespace Kulmedia.WindowsMonitor
         internal double? LatencyMilliseconds, DownloadMbps, UploadMbps;
         internal int SuccessfulLatencyRequests;
         internal bool Cancelled;
+        internal readonly List<string> Failures = new List<string>();
 
         internal string Format()
         {
@@ -428,6 +429,7 @@ namespace Kulmedia.WindowsMonitor
                 "Default-route upload: " + Unit(UploadMbps, "Mbit/s") + "\n" +
                 "Median HTTPS response time: " + Unit(LatencyMilliseconds, "ms") +
                 " (" + SuccessfulLatencyRequests + "/3 requests)\n\n" +
+                (Failures.Count > 0 ? string.Join("\n", Failures) + "\n\n" : "") +
                 "These are short end-to-end estimates, including request overhead. The route may use Ethernet, Wi-Fi or a VPN.";
         }
 
@@ -441,8 +443,17 @@ namespace Kulmedia.WindowsMonitor
     {
         private const string Endpoint = "https://speed.cloudflare.com";
 
+        private sealed class MeasurementHttpError : IOException
+        {
+            internal readonly int Status;
+            internal MeasurementHttpError(int status) { Status = status; }
+        }
+
         internal static async Task<ConnectionResult> Measure(System.Threading.CancellationToken token)
         {
+            // The legacy Framework compiler's HTTPS path rejects SystemDefault on the test PC.
+            // Use TLS 1.2 without changing Windows settings or certificate validation.
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
             using (var handler = new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false })
             using (var client = new System.Net.Http.HttpClient(handler))
                 return await Measure(client, token).ConfigureAwait(false);
@@ -457,7 +468,7 @@ namespace Kulmedia.WindowsMonitor
                 for (int i = 0; i < 3; i++)
                 {
                     token.ThrowIfCancellationRequested();
-                    double? value = await TryStage(() => Download(client, 1, token), token).ConfigureAwait(false);
+                    double? value = await TryStage(() => Download(client, 1, token), token, result, "HTTPS response time").ConfigureAwait(false);
                     if (value.HasValue) timings.Add(value.Value * 1000);
                     result.SuccessfulLatencyRequests = timings.Count;
                     result.LatencyMilliseconds = timings.Count == 0 ? (double?)null : Median(timings);
@@ -465,21 +476,77 @@ namespace Kulmedia.WindowsMonitor
                 token.ThrowIfCancellationRequested();
                 if (timings.Count == 0) return result;
                 const int downloadBytes = 5000000, uploadBytes = 1000000;
-                double? download = await TryStage(() => Download(client, downloadBytes, token), token).ConfigureAwait(false);
+                double? download = await TryStage(() => Download(client, downloadBytes, token), token, result, "Download").ConfigureAwait(false);
                 result.DownloadMbps = Bandwidth(downloadBytes, download);
-                double? upload = await TryStage(() => Upload(client, uploadBytes, token), token).ConfigureAwait(false);
+                double? upload = await TryStage(() => Upload(client, uploadBytes, token), token, result, "Upload").ConfigureAwait(false);
                 result.UploadMbps = Bandwidth(uploadBytes, upload);
             }
             catch (OperationCanceledException) { result.Cancelled = true; }
             return result;
         }
 
-        private static async Task<double?> TryStage(Func<Task<double>> stage, System.Threading.CancellationToken token)
+        private static async Task<double?> TryStage(Func<Task<double>> stage, System.Threading.CancellationToken token,
+            ConnectionResult result, string label)
         {
             try { return await stage().ConfigureAwait(false); }
-            catch (System.Net.Http.HttpRequestException) { token.ThrowIfCancellationRequested(); return null; }
-            catch (IOException) { token.ThrowIfCancellationRequested(); return null; }
+            catch (System.Net.Http.HttpRequestException error)
+            {
+                token.ThrowIfCancellationRequested();
+                AddFailure(result, label, ExplainFailure(error));
+                return null;
+            }
+            catch (IOException error)
+            {
+                token.ThrowIfCancellationRequested();
+                AddFailure(result, label, ExplainFailure(error));
+                return null;
+            }
             catch (ObjectDisposedException) { token.ThrowIfCancellationRequested(); throw; }
+        }
+
+        private static void AddFailure(ConnectionResult result, string stage, string detail)
+        {
+            var message = stage + ": " + detail;
+            if (!result.Failures.Contains(message)) result.Failures.Add(message);
+        }
+
+        internal static string ExplainFailure(Exception error)
+        {
+            for (Exception cause = error; cause != null; cause = cause.InnerException)
+            {
+                var http = cause as MeasurementHttpError;
+                if (http != null)
+                    return "Cloudflare returned HTTP " + http.Status.ToString(CultureInfo.InvariantCulture) + ".";
+                var transport = cause as System.Net.WebException;
+                if (transport != null)
+                {
+                    switch (transport.Status)
+                    {
+                        case System.Net.WebExceptionStatus.NameResolutionFailure:
+                            return "Windows could not resolve speed.cloudflare.com.";
+                        case System.Net.WebExceptionStatus.ProxyNameResolutionFailure:
+                            return "Windows could not resolve the configured network proxy.";
+                        case System.Net.WebExceptionStatus.TrustFailure:
+                            return "Windows could not verify the server certificate.";
+                        case System.Net.WebExceptionStatus.SecureChannelFailure:
+                            return "Windows could not establish a TLS connection.";
+                    }
+                }
+                var socket = cause as System.Net.Sockets.SocketException;
+                if (socket != null && (socket.SocketErrorCode == System.Net.Sockets.SocketError.HostNotFound ||
+                    socket.SocketErrorCode == System.Net.Sockets.SocketError.NoData ||
+                    socket.SocketErrorCode == System.Net.Sockets.SocketError.TryAgain))
+                    return "Windows could not resolve the server or proxy name.";
+                if (cause is System.Security.Authentication.AuthenticationException)
+                    return "Windows could not establish a TLS connection.";
+            }
+            return error is IOException ? "The connection ended before the measurement completed." :
+                "Windows could not complete the HTTPS request.";
+        }
+
+        private static void CheckResponse(System.Net.Http.HttpResponseMessage response)
+        {
+            if (!response.IsSuccessStatusCode) throw new MeasurementHttpError((int)response.StatusCode);
         }
 
         private static async Task<double> Download(System.Net.Http.HttpClient client, int bytes, System.Threading.CancellationToken token)
@@ -491,7 +558,7 @@ namespace Kulmedia.WindowsMonitor
                 request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true, NoStore = true };
                 using (var response = await client.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
-                    response.EnsureSuccessStatusCode();
+                    CheckResponse(response);
                     using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using (token.Register(() => stream.Dispose()))
                     {
@@ -519,7 +586,7 @@ namespace Kulmedia.WindowsMonitor
                 request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
                 var time = System.Diagnostics.Stopwatch.StartNew();
                 using (var response = await client.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
-                    response.EnsureSuccessStatusCode();
+                    CheckResponse(response);
                 return time.Elapsed.TotalSeconds;
             }
         }
