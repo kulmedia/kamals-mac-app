@@ -66,11 +66,13 @@ namespace Kulmedia.WindowsMonitor
             var window = new MonitorWindow();
             window.Show();
             Pump(args.Length > 0 ? 17000 : 6000);
-            if (args.Length > 0) Capture(window, args[0], "Dashboard.png");
             var navigation = Find<ListBox>(window).Single();
+            navigation.SelectedItem = "Dashboard";
+            Pump(250);
+            if (args.Length > 0) Capture(window, args[0], "Kamals-PC-App-Dashboard.png");
             navigation.SelectedItem = "Cockpit";
             Pump(250);
-            if (args.Length > 0) Capture(window, args[0], "Cockpit.png");
+            if (args.Length > 0) Capture(window, args[0], "Kamals-PC-App-Cockpit.png");
             navigation.SelectedItem = "AI connection";
             Pump(250);
             var options = Find<CheckBox>(window).ToDictionary(box => (string)box.Content);
