@@ -36,15 +36,18 @@ try {
     $start.RedirectStandardOutput = $true
     $companion = [Diagnostics.Process]::Start($start)
     try {
-        $companion.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
-        $companion.StandardInput.Close()
+        $request = [Text.Encoding]::UTF8.GetBytes('{"jsonrpc":"2.0","id":1,"method":"tools/list"}' + "`n")
+        $inputStream = $companion.StandardInput.BaseStream
+        $inputStream.Write($request, 0, $request.Length)
+        $inputStream.Dispose()
         $reply = $companion.StandardOutput.ReadToEndAsync()
         if (!$companion.WaitForExit(5000) -or !$reply.Wait(1000) -or $companion.ExitCode -ne 0) {
             throw 'Installed MCP companion did not exit cleanly.'
         }
-        $tools = (ConvertFrom-Json $reply.Result).result.tools
-        if (@($tools).Count -ne 2 -or 'sharing_status' -notin $tools.name -or 'read_snapshot' -notin $tools.name) {
-            throw 'Installed executable did not expose the expected read-only tools.'
+        $response = ConvertFrom-Json -InputObject $reply.Result.Trim()
+        $names = @($response.result.tools | ForEach-Object { $_.name })
+        if ($names.Count -ne 2 -or 'sharing_status' -notin $names -or 'read_snapshot' -notin $names) {
+            throw "Installed executable did not expose the expected read-only tools. Protocol reply: $($reply.Result.Trim())"
         }
     } finally {
         if (!$companion.HasExited) { $companion.Kill() }
