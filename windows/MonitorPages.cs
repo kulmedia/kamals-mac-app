@@ -22,6 +22,14 @@ namespace Kulmedia.WindowsMonitor
             batteryAlert = new ThresholdAlert();
         private TextBlock pageReading, alertLog;
         private Chart historyReadings;
+        private TextBlock historyStatus;
+        private bool keepHistory, historyLoaded, loadingHistory, savingHistory;
+        private string historyError;
+        private TimeSpan historyPeriod = TimeSpan.FromHours(1);
+        private string historyMetric = "CPU";
+        private List<Sample> storedHistory = new List<Sample>();
+        private readonly LocalHistory historyFile = new LocalHistory(LocalHistory.DefaultFile());
+        private StackPanel overviewActions;
         private readonly List<Sample> minuteHistory = new List<Sample>();
         private long previousMinute = -1;
 
@@ -193,26 +201,93 @@ namespace Kulmedia.WindowsMonitor
 
         private void BuildHistory()
         {
-            page.Children.Add(Label("Recent CPU activity · session graph", 15, Ink, true));
-            historyReadings = new Chart(Purple) { Height = 160, Margin = new Thickness(0, 14, 0, 14) };
-            page.Children.Add(historyReadings);
-            historyReadings.Update(history, sample => sample.Cpu);
-            page.Children.Add(Label("CPU, RAM, battery and disk rates are recorded once a minute while sampling. Up to 1,440 numeric readings are kept in memory for this session.", 14, Muted));
-            page.Children.Add(PageButton("Export session CSV", delegate
+            var options = new WrapPanel();
+            foreach (var range in new[] { Tuple.Create("1 hour", 1), Tuple.Create("24 hours", 24),
+                Tuple.Create("7 days", 168), Tuple.Create("30 days", 720) })
             {
+                var button = ActionButton(range.Item1);
+                button.Margin = new Thickness(0, 0, 6, 5);
+                button.Click += delegate { historyPeriod = TimeSpan.FromHours(range.Item2); RenderHistory(); };
+                options.Children.Add(button);
+            }
+            var metric = new ComboBox { ItemsSource = new[] { "CPU", "Memory", "Battery" }, SelectedItem = historyMetric,
+                MinWidth = 105, Margin = new Thickness(4, 0, 0, 5) };
+            System.Windows.Automation.AutomationProperties.SetName(metric, "Chart metric");
+            metric.SelectionChanged += delegate { historyMetric = (string)metric.SelectedItem; RenderHistory(); };
+            options.Children.Add(metric);
+            page.Children.Add(options);
+            historyStatus = Label("", 14, Muted);
+            page.Children.Add(historyStatus);
+            historyReadings = new Chart(Purple) { Height = 176, Margin = new Thickness(0, 14, 0, 14) };
+            page.Children.Add(historyReadings);
+            page.Children.Add(PageButton("Export selected range as CSV", delegate
+            {
+                var now = DateTime.UtcNow;
                 var csv = new StringBuilder("time_utc,cpu_percent,ram_percent,battery_percent,disk_read_bytes_per_second,disk_write_bytes_per_second\r\n");
-                foreach (var sample in minuteHistory)
-                    csv.Append(sample.Time.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)).Append(',')
-                        .Append(Csv(sample.Cpu)).Append(',').Append(Csv(sample.Ram)).Append(',').Append(Csv(sample.Charge))
-                        .Append(',').Append(Csv(sample.DiskRead)).Append(',').Append(Csv(sample.DiskWrite)).AppendLine();
+                foreach (var sample in HistoryRows(now))
+                    csv.AppendLine(LocalHistory.Encode(sample));
                 SaveText("CSV files|*.csv", "kamals-pc-history.csv", csv.ToString());
                 return Task.FromResult(0);
             }));
+            RenderHistory();
+            if (!historyLoaded && !loadingHistory) LoadHistory();
         }
 
-        private static string Csv(double? value)
+        private IEnumerable<Sample> HistoryRows(DateTime now)
         {
-            return value.HasValue ? value.Value.ToString("R", CultureInfo.InvariantCulture) : "";
+            return LocalHistory.Merge(storedHistory, minuteHistory, now)
+                .Where(row => row.Time.ToUniversalTime() >= now.Subtract(historyPeriod));
+        }
+
+        private void RenderHistory()
+        {
+            if (historyReadings == null) return;
+            var now = DateTime.UtcNow;
+            var rows = HistoryRows(now).ToList();
+            var buckets = LocalHistory.Buckets(rows, now, historyPeriod);
+            Func<Sample, double?> selector = row => historyMetric == "Memory" ? row.Ram :
+                historyMetric == "Battery" ? row.Charge : row.Cpu;
+            historyReadings.UpdateRange(buckets, selector, now, historyPeriod);
+            historyStatus.Text = historyMetric + " · " +
+                (historyPeriod.TotalHours == 1 ? "1 hour" : historyPeriod.TotalHours == 24 ? "24 hours" : historyPeriod.Days + " days") +
+                " · " + rows.Count + " minute samples · " +
+                (loadingHistory ? "Loading local history…" : historyError ?? (keepHistory ? "Saving local history" : "Local saving off"));
+        }
+
+        private async void LoadHistory()
+        {
+            loadingHistory = true;
+            RenderHistory();
+            List<Sample> rows = null;
+            string error = null;
+            try { rows = await Task.Run(() => historyFile.Read(DateTime.UtcNow)).ConfigureAwait(false); }
+            catch (IOException) { error = "Local history unavailable"; }
+            catch (UnauthorizedAccessException) { error = "Windows denied access to local history"; }
+            await Dispatcher.InvokeAsync(delegate
+            {
+                loadingHistory = false;
+                if (closed) return;
+                if (rows != null) { storedHistory = rows; historyLoaded = true; }
+                historyError = error;
+                RenderHistory();
+            });
+        }
+
+        private async void PersistSample(Sample row)
+        {
+            if (savingHistory) return;
+            savingHistory = true;
+            string error = null;
+            try { await Task.Run(() => historyFile.Append(row)).ConfigureAwait(false); }
+            catch (IOException) { error = "Could not save local history"; }
+            catch (UnauthorizedAccessException) { error = "Windows denied access to local history"; }
+            await Dispatcher.InvokeAsync(delegate
+            {
+                savingHistory = false;
+                if (closed) return;
+                historyError = error;
+                RenderHistory();
+            });
         }
 
         private void BuildAlerts()
@@ -271,14 +346,32 @@ namespace Kulmedia.WindowsMonitor
 
         private void BuildSettings()
         {
-            var pause = new CheckBox { Content = "Pause sampling", Foreground = Ink, IsChecked = paused, Margin = new Thickness(0, 6, 0, 6) };
-            pause.Checked += delegate { paused = true; sharing.Update(null); ResetAlertStreaks(); status.Text = "Sampling paused"; };
-            pause.Unchecked += async delegate { paused = false; await Refresh(); };
-            var minimized = new CheckBox { Content = "Keep sampling while minimised", Foreground = Ink, IsChecked = backgroundSampling, Margin = new Thickness(0, 6, 0, 6) };
+            pauseOption = Setting("Pause sampling", paused);
+            pauseOption.Checked += async delegate { await SetPaused(true); };
+            pauseOption.Unchecked += async delegate { await SetPaused(false); };
+            var minimized = Setting("Keep sampling while minimised", backgroundSampling);
             minimized.Checked += delegate { backgroundSampling = true; };
             minimized.Unchecked += delegate { backgroundSampling = false; };
-            page.Children.Add(pause);
-            page.Children.Add(minimized);
+            var historySave = Setting("Save numeric history on this PC", keepHistory);
+            historySave.Checked += delegate { keepHistory = true; if (!historyLoaded && !loadingHistory) LoadHistory(); };
+            historySave.Unchecked += delegate { keepHistory = false; };
+            page.Children.Add(Label("Local history keeps up to 30 days. Saving starts off on each launch and leaves existing readings available.", 14, Muted));
+
+            var tray = Setting("Show a Windows notification-area icon", trayIcon != null);
+            var background = Setting("Keep monitoring in the tray when I close the window", continueInTray);
+            background.IsEnabled = trayIcon != null;
+            tray.Checked += delegate { EnableTray(); background.IsEnabled = true; };
+            tray.Unchecked += delegate { background.IsChecked = false; background.IsEnabled = false; DisposeTray(); };
+            background.Checked += delegate { continueInTray = true; };
+            background.Unchecked += delegate { continueInTray = false; };
+            page.Children.Add(Label("Use Quit in the tray menu to stop monitoring.", 14, Muted));
+        }
+
+        private CheckBox Setting(string label, bool selected)
+        {
+            var box = new CheckBox { Content = label, Foreground = Ink, IsChecked = selected, Margin = new Thickness(0, 6, 0, 6) };
+            page.Children.Add(box);
+            return box;
         }
 
         private void UpdatePages(Sample sample)
@@ -287,11 +380,13 @@ namespace Kulmedia.WindowsMonitor
             if (minute > previousMinute)
             {
                 previousMinute = minute;
-                minuteHistory.Add(new Sample { Time = sample.Time, Cpu = sample.Cpu, Ram = sample.Ram,
-                    Charge = sample.Charge, DiskRead = sample.DiskRead, DiskWrite = sample.DiskWrite });
+                var row = new Sample { Time = sample.Time, Cpu = sample.Cpu, Ram = sample.Ram,
+                    Charge = sample.Charge, DiskRead = sample.DiskRead, DiskWrite = sample.DiskWrite };
+                minuteHistory.Add(row);
+                if (keepHistory) PersistSample(row);
+                RenderHistory();
                 if (minuteHistory.Count > 1440) minuteHistory.RemoveAt(0);
             }
-            if (historyReadings != null) historyReadings.Update(history, reading => reading.Cpu);
             if (!alertsEnabled) return;
             if (cpuAlert.Observe(sample.Time, sample.Cpu, cpuThreshold, false)) AddAlert("High CPU", sample.Cpu);
             if (ramAlert.Observe(sample.Time, sample.Ram, ramThreshold, false)) AddAlert("High memory use", sample.Ram);
