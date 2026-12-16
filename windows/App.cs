@@ -169,7 +169,7 @@ namespace Kulmedia.WindowsMonitor
             content.Children.Add(number);
             if (metric == "CPU" || metric == "Memory")
             {
-                var chart = new Chart(accent) { Height = instrument ? 90 : 31, Margin = new Thickness(0, 1, 0, 5) };
+                var chart = new Chart(accent) { Height = instrument ? 66 : 31, Margin = new Thickness(0, 1, 0, 5) };
                 content.Children.Add(chart);
                 charts[metric] = chart;
             }
@@ -179,7 +179,7 @@ namespace Kulmedia.WindowsMonitor
             content.Children.Add(note);
             var button = ActionButton(content);
             button.Margin = new Thickness(4);
-            button.MinHeight = instrument ? 235 : 175;
+            button.MinHeight = instrument ? 215 : view == "Cockpit" ? 134 : 175;
             AutomationProperties.SetName(button, "Expand " + metric);
             button.Click += delegate { OpenDetail(metric); };
             return button;
@@ -278,9 +278,30 @@ namespace Kulmedia.WindowsMonitor
 
         internal static Button ActionButton(object content)
         {
-            return new Button { Content = content, Padding = new Thickness(13, 9, 13, 9),
+            var button = new Button { Content = content, Padding = new Thickness(13, 9, 13, 9),
                 Background = Panel, Foreground = Ink, BorderBrush = BorderColor,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top };
+            var surface = new FrameworkElementFactory(typeof(Border), "Surface");
+            surface.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background")
+                { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            surface.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding")
+                { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            surface.SetValue(Border.BorderBrushProperty, BorderColor);
+            surface.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            surface.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            surface.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+            var template = new ControlTemplate(typeof(Button)) { VisualTree = surface };
+            var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, ColorOf("#292D43"), "Surface"));
+            template.Triggers.Add(hover);
+            var focus = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+            focus.Setters.Add(new Setter(Border.BorderBrushProperty, Cyan, "Surface"));
+            template.Triggers.Add(focus);
+            var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+            disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.55, "Surface"));
+            template.Triggers.Add(disabled);
+            button.Template = template;
+            return button;
         }
 
         private static Brush ColorOf(string hex)
