@@ -11,7 +11,7 @@ namespace Kulmedia.WindowsMonitor
     internal sealed class Sample
     {
         public DateTime Time = DateTime.Now;
-        public double? Cpu, Ram, PagesIn, PagesOut, Down, Up, WifiLink, Charge, AppCpu, DiskRead, DiskWrite;
+        public double? Cpu, Ram, PagesIn, PagesOut, Down, Up, WifiLink, Charge, AppCpu, DiskRead, DiskWrite, PagefileUse, CpuPerformance;
         public ulong Total, Available;
         public long AppMemory;
         public string Power = "Unavailable";
@@ -55,10 +55,7 @@ namespace Kulmedia.WindowsMonitor
         private Dictionary<string, TimeSpan> previousProcesses = new Dictionary<string, TimeSpan>();
         private List<ProcessRow> lastProcesses = new List<ProcessRow>();
         private int tick;
-        private readonly PerformanceCounter pagesIn = Counter("Memory", "Pages Input/sec");
-        private readonly PerformanceCounter pagesOut = Counter("Memory", "Pages Output/sec");
-        private readonly PerformanceCounter diskRead = Counter("PhysicalDisk", "Disk Read Bytes/sec", "_Total");
-        private readonly PerformanceCounter diskWrite = Counter("PhysicalDisk", "Disk Write Bytes/sec", "_Total");
+        private readonly WindowsCounters counters = new WindowsCounters();
 
         internal static double? CpuPercent(long idleDelta, long totalDelta)
         {
@@ -70,26 +67,6 @@ namespace Kulmedia.WindowsMonitor
         {
             if (seconds <= 0 || previous < 0 || current < previous) return null;
             return (current - previous) / seconds;
-        }
-
-        private static PerformanceCounter Counter(string category, string counter, string instance = "")
-        {
-            try { return new PerformanceCounter(category, counter, instance, true); }
-            catch (InvalidOperationException) { return null; }
-            catch (UnauthorizedAccessException) { return null; }
-        }
-
-        private static double? Read(PerformanceCounter counter, bool ready)
-        {
-            if (counter == null) return null;
-            try
-            {
-                float value = counter.NextValue();
-                return ready && value >= 0 && !float.IsInfinity(value) ? (double?)value : null;
-            }
-            catch (InvalidOperationException) { return null; }
-            catch (UnauthorizedAccessException) { return null; }
-            catch (System.ComponentModel.Win32Exception) { return null; }
         }
 
         internal Sample Collect()
@@ -115,10 +92,7 @@ namespace Kulmedia.WindowsMonitor
                 sample.Ram = 100.0 * (memory.Total - memory.Available) / memory.Total;
             }
 
-            sample.PagesIn = Read(pagesIn, tick > 0);
-            sample.PagesOut = Read(pagesOut, tick > 0);
-            sample.DiskRead = Read(diskRead, tick > 0);
-            sample.DiskWrite = Read(diskWrite, tick > 0);
+            counters.Read(sample);
             PowerStatus power;
             if (GetSystemPowerStatus(out power))
             {
@@ -215,8 +189,7 @@ namespace Kulmedia.WindowsMonitor
 
         public void Dispose()
         {
-            foreach (var counter in new[] { pagesIn, pagesOut, diskRead, diskWrite })
-                if (counter != null) counter.Dispose();
+            counters.Dispose();
         }
     }
 }
