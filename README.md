@@ -12,6 +12,8 @@ New: Wi-Fi upload/download/latency/responsiveness testing, remembered MCP catego
 
 Read the [v0.5 feature and privacy guide](docs/V0_5_RELEASE_GUIDE.md) for exact limits and changes that supersede older material below. Signing/notarisation and Apple silicon hardware validation remain pending. [Other-Mac build handover](docs/APPLE_SILICON_HANDOVER.md).
 
+[Download v0.5 Intel installer](https://kulmedia.com/kamals-mac-app/downloads/Kamals-Mac-App-v0.5-Intel.pkg) · [ZIP alternative](https://kulmedia.com/kamals-mac-app/downloads/Kamals-Mac-App-v0.5-Intel.zip) · [30-page lookbook and installation manual](https://kulmedia.com/kamals-mac-app/downloads/Kamals-Mac-App-Lookbook.pdf)
+
 ## Two dashboard views
 
 Switch between **Dashboard**, with equal-height metric cards, and **Cockpit**, with a performance-car-inspired instrument cluster. Both show the same real readings. Click a card or its expand button for a live detail view; click outside, press Escape or choose Close to return. Dark graphite surfaces, restrained shadows, inset corners, neon purple/cyan highlights and bold readings carry through every page.
@@ -83,7 +85,7 @@ Wi-Fi names and signal information may be unavailable because of macOS privacy r
 
 Choose **AI connection** in the sidebar. Sharing starts off each session; category/name choices persist locally. Select individual categories and connect a compatible local-stdio MCP client using the copied configuration. A native companion reads only the current approved snapshot; it performs no scans, commands, stress tests or repairs. Data already received by a client cannot be recalled. A local model can keep inference on the Mac; cloud clients may transmit shared readings to their provider.
 
-[Connection and privacy guide](docs/AI_CONNECTION.md) · [Trial prompts and website examples](docs/MCP_TEST_PROMPTS.md) · [In-depth AI troubleshooting handbook](docs/AI_TROUBLESHOOTING_GUIDE.md) · [Download handbook PDF](https://kulmedia.com/kamals-mac-app/downloads/AI-Mac-Troubleshooting-Guide.pdf)
+[Connection and privacy guide](docs/AI_CONNECTION.md) · [Trial prompts and website examples](docs/MCP_TEST_PROMPTS.md) · [In-depth AI troubleshooting handbook](docs/AI_TROUBLESHOOTING_GUIDE.md) · [Download handbook PDF](https://kulmedia.com/kamals-mac-app/downloads/AI-Mac-Troubleshooting-Guide-v0.5.pdf)
 
 Run `python3 Tests/mcp_integration.py ../KamalsMacApp.app/Contents/MacOS/KamalsMacApp` after building for actual stdio tests. No Python is required by the distributed app or companion. Client/model compatibility and real-world overhead require the first user trial.
 
