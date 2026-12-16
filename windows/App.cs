@@ -149,22 +149,28 @@ namespace Kulmedia.WindowsMonitor
 
         private async Task Refresh(bool manual = false)
         {
-            if (busy || closed || (!manual && paused) || ((WindowState == WindowState.Minimized || !IsVisible) && !backgroundSampling && !continueInTray && !sharing.Enabled)) return;
+            if (busy || closed || (!manual && paused) ||
+                ((WindowState == WindowState.Minimized || !IsVisible) && !backgroundSampling && !continueInTray && !sharing.Enabled)) return;
             busy = true;
             UpdateToolbar();
-            try
+            Sample reading = null;
+            string error = null;
+            try { reading = await Task.Run(() => collector.Collect()).ConfigureAwait(false); }
+            catch (InvalidOperationException) { error = "Sample unavailable · retrying"; }
+            catch (System.ComponentModel.Win32Exception) { error = "Windows readings unavailable · retrying"; }
+            await Dispatcher.InvokeAsync(delegate
             {
-                var sample = await Task.Run(() => collector.Collect());
-                if (closed || (!manual && paused)) return;
-                latest = sample;
-                history.Add(sample);
+                busy = false;
+                if (closed) { collector.Dispose(); return; }
+                UpdateToolbar();
+                if (error != null) { status.Text = error; return; }
+                if (!manual && paused) return;
+                latest = reading;
+                history.Add(reading);
                 if (history.Count > 120) history.RemoveAt(0);
-                if (!paused) { sharing.Update(sample); UpdatePages(sample); }
+                if (!paused) { sharing.Update(reading); UpdatePages(reading); }
                 Render();
-            }
-            catch (InvalidOperationException) { status.Text = "Sample unavailable · retrying"; }
-            catch (System.ComponentModel.Win32Exception) { status.Text = "Windows readings unavailable · retrying"; }
-            finally { busy = false; if (closed) collector.Dispose(); else UpdateToolbar(); }
+            });
         }
 
         private void BuildPage()
