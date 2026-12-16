@@ -61,7 +61,7 @@ namespace Kulmedia.WindowsMonitor
                     break;
                 case "Network":
                     AddLiveReading();
-                    AddDownloadCheck();
+                    AddConnectionCheck();
                     break;
                 case "Storage":
                     AddLiveReading();
@@ -123,9 +123,9 @@ namespace Kulmedia.WindowsMonitor
             page.Children.Add(results);
         }
 
-        private void AddDownloadCheck()
+        private void AddConnectionCheck()
         {
-            page.Children.Add(Label("An optional 5 MB download tests the default network route. Cloudflare receives your IP and request metadata. No test file is saved.", 14, Muted));
+            page.Children.Add(Label("Check the default route with three lightweight HTTPS requests, a 5 MB download and a 1 MB upload of generated data. Cloudflare receives your IP and request metadata. No test file is saved.", 14, Muted));
             var controls = new WrapPanel();
             var result = Label("", 14, Ink);
             System.Threading.CancellationTokenSource cancellation = null;
@@ -133,21 +133,21 @@ namespace Kulmedia.WindowsMonitor
             stop.IsEnabled = false;
             stop.Margin = new Thickness(8, 9, 0, 9);
             stop.Click += delegate { if (cancellation != null) cancellation.Cancel(); };
-            var start = PageButton("Estimate download rate", async delegate
+            var start = PageButton("Run connection check", async delegate
             {
-                result.Text = "Downloading test data…";
-                using (var source = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(20)))
+                result.Text = "Checking HTTPS response time, download and upload…";
+                using (var source = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(30)))
                 {
                     cancellation = source;
                     stop.IsEnabled = true;
                     try
                     {
-                        double bandwidth = await DownloadCheck.Measure(source.Token);
-                        result.Text = "Estimated default-route download: " + bandwidth.ToString("0.0") + " Mbit/s";
+                        var reading = await ConnectionCheck.Measure(source.Token);
+                        result.Text = reading.Format();
                     }
                     catch (OperationCanceledException) { result.Text = "Test stopped or timed out."; }
-                    catch (System.Net.Http.HttpRequestException) { result.Text = "The download test could not reach Cloudflare."; }
-                    catch (IOException) { result.Text = "The download test did not complete."; }
+                    catch (System.Net.Http.HttpRequestException) { result.Text = "The connection check could not reach Cloudflare."; }
+                    catch (IOException) { result.Text = "The connection check did not complete."; }
                     finally { cancellation = null; stop.IsEnabled = false; }
                 }
             });
@@ -415,40 +415,124 @@ namespace Kulmedia.WindowsMonitor
         }
     }
 
-    internal static class DownloadCheck
+    internal sealed class ConnectionResult
     {
-        internal static async Task<double> Measure(System.Threading.CancellationToken token)
+        internal double? LatencyMilliseconds, DownloadMbps, UploadMbps;
+        internal int SuccessfulLatencyRequests;
+        internal bool Cancelled;
+
+        internal string Format()
         {
-            const int maximum = 5000000;
+            return (Cancelled ? "Stopped or timed out. Completed readings are shown below.\n\n" : "") +
+                "Default-route download: " + Unit(DownloadMbps, "Mbit/s") + "\n" +
+                "Default-route upload: " + Unit(UploadMbps, "Mbit/s") + "\n" +
+                "Median HTTPS response time: " + Unit(LatencyMilliseconds, "ms") +
+                " (" + SuccessfulLatencyRequests + "/3 requests)\n\n" +
+                "These are short end-to-end estimates, including request overhead. The route may use Ethernet, Wi-Fi or a VPN.";
+        }
+
+        private static string Unit(double? value, string unit)
+        {
+            return value.HasValue ? value.Value.ToString("0.0") + " " + unit : "Unavailable";
+        }
+    }
+
+    internal static class ConnectionCheck
+    {
+        private const string Endpoint = "https://speed.cloudflare.com";
+
+        internal static async Task<ConnectionResult> Measure(System.Threading.CancellationToken token)
+        {
             using (var handler = new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false })
             using (var client = new System.Net.Http.HttpClient(handler))
+                return await Measure(client, token).ConfigureAwait(false);
+        }
+
+        internal static async Task<ConnectionResult> Measure(System.Net.Http.HttpClient client, System.Threading.CancellationToken token)
+        {
+            var result = new ConnectionResult();
+            try
             {
-                var time = System.Diagnostics.Stopwatch.StartNew();
-                using (var response = await client.GetAsync("https://speed.cloudflare.com/__down?bytes=5000000",
-                    System.Net.Http.HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                var timings = new List<double>();
+                for (int i = 0; i < 3; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    double? value = await TryStage(() => Download(client, 1, token), token).ConfigureAwait(false);
+                    if (value.HasValue) timings.Add(value.Value * 1000);
+                    result.SuccessfulLatencyRequests = timings.Count;
+                    result.LatencyMilliseconds = timings.Count == 0 ? (double?)null : Median(timings);
+                }
+                token.ThrowIfCancellationRequested();
+                if (timings.Count == 0) return result;
+                const int downloadBytes = 5000000, uploadBytes = 1000000;
+                double? download = await TryStage(() => Download(client, downloadBytes, token), token).ConfigureAwait(false);
+                result.DownloadMbps = Bandwidth(downloadBytes, download);
+                double? upload = await TryStage(() => Upload(client, uploadBytes, token), token).ConfigureAwait(false);
+                result.UploadMbps = Bandwidth(uploadBytes, upload);
+            }
+            catch (OperationCanceledException) { result.Cancelled = true; }
+            return result;
+        }
+
+        private static async Task<double?> TryStage(Func<Task<double>> stage, System.Threading.CancellationToken token)
+        {
+            try { return await stage().ConfigureAwait(false); }
+            catch (System.Net.Http.HttpRequestException) { token.ThrowIfCancellationRequested(); return null; }
+            catch (IOException) { token.ThrowIfCancellationRequested(); return null; }
+            catch (ObjectDisposedException) { token.ThrowIfCancellationRequested(); throw; }
+        }
+
+        private static async Task<double> Download(System.Net.Http.HttpClient client, int bytes, System.Threading.CancellationToken token)
+        {
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            using (var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,
+                Endpoint + "/__down?bytes=" + bytes.ToString(CultureInfo.InvariantCulture)))
+            {
+                request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true, NoStore = true };
+                using (var response = await client.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
                     response.EnsureSuccessStatusCode();
                     using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (token.Register(stream.Dispose))
+                    using (token.Register(() => stream.Dispose()))
                     {
+                        var buffer = new byte[Math.Min(32768, bytes)];
                         int total = 0;
-                        var buffer = new byte[32768];
-                        try
+                        while (total < bytes)
                         {
-                            while (total < maximum)
-                            {
-                                int count = await stream.ReadAsync(buffer, 0, Math.Min(buffer.Length, maximum - total), token).ConfigureAwait(false);
-                                if (count == 0) break;
-                                total += count;
-                            }
+                            int count = await stream.ReadAsync(buffer, 0, Math.Min(buffer.Length, bytes - total), token).ConfigureAwait(false);
+                            if (count == 0) throw new IOException("Incomplete measurement response.");
+                            total += count;
                         }
-                        catch (ObjectDisposedException) { token.ThrowIfCancellationRequested(); throw; }
-                        token.ThrowIfCancellationRequested();
-                        if (total != maximum) throw new IOException("Incomplete test response.");
-                        return total * 8.0 / time.Elapsed.TotalSeconds / 1000000;
                     }
                 }
             }
+            token.ThrowIfCancellationRequested();
+            return time.Elapsed.TotalSeconds;
+        }
+
+        private static async Task<double> Upload(System.Net.Http.HttpClient client, int bytes, System.Threading.CancellationToken token)
+        {
+            using (var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post,
+                Endpoint + "/__up?bytes=" + bytes.ToString(CultureInfo.InvariantCulture)))
+            {
+                request.Content = new System.Net.Http.ByteArrayContent(new byte[bytes]);
+                request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+                var time = System.Diagnostics.Stopwatch.StartNew();
+                using (var response = await client.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    response.EnsureSuccessStatusCode();
+                return time.Elapsed.TotalSeconds;
+            }
+        }
+
+        internal static double Median(IEnumerable<double> values)
+        {
+            var sorted = values.OrderBy(value => value).ToArray();
+            return (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
+        }
+
+        internal static double? Bandwidth(int bytes, double? seconds)
+        {
+            return bytes > 0 && seconds > 0 ? bytes * 8.0 / seconds / 1000000 : null;
         }
     }
 
