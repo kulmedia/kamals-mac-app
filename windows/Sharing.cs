@@ -348,9 +348,18 @@ namespace Kulmedia.WindowsMonitor
             return value.Replace('\r', ' ').Replace('\n', ' ').Substring(0, Math.Min(180, value.Length));
         }
 
-        internal static string Read()
+        internal static string Read(string section = null)
         {
-            var output = new System.Text.StringBuilder("Local fixed and removable volumes\n");
+            var output = new StringBuilder();
+            if (section == null || section == "volumes") ReadVolumes(output);
+            if (section == null || section == "programs") ReadPrograms(output);
+            if (section == null || section == "printers") ReadPrinters(output);
+            return output.ToString();
+        }
+
+        private static void ReadVolumes(StringBuilder output)
+        {
+            output.AppendLine("Local fixed and removable volumes");
             foreach (var drive in System.IO.DriveInfo.GetDrives())
             {
                 try
@@ -363,6 +372,10 @@ namespace Kulmedia.WindowsMonitor
                 catch (System.IO.IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+        }
+
+        private static void ReadPrograms(StringBuilder output)
+        {
             output.AppendLine("\nInstalled programs · top 20 reported estimates");
             var programs = new Dictionary<string, long>(StringComparer.CurrentCultureIgnoreCase);
             int scanned = 0, withoutEstimate = 0, unreadable = 0;
@@ -405,6 +418,10 @@ namespace Kulmedia.WindowsMonitor
             output.AppendLine(programs.Count + " distinct names with estimates. " + withoutEstimate + " visible registry entries lacked an estimate.");
             if (unreadable > 0 || capped) output.AppendLine("Partial registry coverage.");
             output.AppendLine("Windows uninstall metadata, 32-bit and 64-bit, machine and current user. Same display names are grouped using the largest estimate. Store apps, portable apps and related files may be omitted. Estimates are not measured disk usage.");
+        }
+
+        private static void ReadPrinters(StringBuilder output)
+        {
             output.AppendLine("\nConfigured printer queues");
             try
             {
@@ -416,8 +433,6 @@ namespace Kulmedia.WindowsMonitor
             catch (System.ComponentModel.Win32Exception) { output.AppendLine("Unavailable."); }
             catch (InvalidPrinterException) { output.AppendLine("Unavailable."); }
             catch (System.Security.SecurityException) { output.AppendLine("Unavailable."); }
-            output.AppendLine("\nConnected devices: unavailable.\nAntivirus protection: unavailable.");
-            return output.ToString();
         }
     }
 }
