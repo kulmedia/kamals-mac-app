@@ -81,7 +81,7 @@ namespace Kulmedia.WindowsMonitor
                     break;
                 case "Health":
                     AddLiveReading();
-                    AddRefresh("Read battery cycle information", Hardware.Power);
+                    AddRefresh("Read battery power, runtime and cycles", Hardware.Power);
                     break;
                 case "Maintenance":
                     page.Children.Add(Label("Review local folders and startup entries. This page makes no system changes.", 14, Muted));
