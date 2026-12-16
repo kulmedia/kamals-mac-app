@@ -1,0 +1,48 @@
+name: Windows installer preview
+
+on:
+  push:
+    branches: [windows-11]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Windows executable
+        shell: powershell
+        run: .\windows\build.ps1
+      - name: Build the unsigned per-user MSI
+        shell: pwsh
+        run: dotnet build windows/installer/KamalsPCApp.wixproj --configuration Release --output windows/artifacts
+      - name: Test install and uninstall on a fresh Windows runner
+        shell: powershell
+        run: .\windows\installer\Test-Installer.ps1 -InstallerPath windows/artifacts/Kamals-PC-App-Windows-11-Preview.msi
+      - name: Save the development MSI and checksum
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath windows/artifacts/Kamals-PC-App-Windows-11-Preview.msi
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+          "$hash  $($file.Name)" | Set-Content -Encoding ascii windows/artifacts/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kamals-PC-App-Unsigned-Installer-Preview
+          path: |
+            windows/artifacts/*.msi
+            windows/artifacts/SHA256SUMS.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Windows-installer-diagnostics
+          path: ${{ runner.temp }}/kamals-pc-*.log
+          if-no-files-found: ignore
+          retention-days: 5
