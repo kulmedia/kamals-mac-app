@@ -33,6 +33,9 @@ namespace Kulmedia.WindowsMonitor
         private bool busy, closed;
         private string view = "Dashboard";
         private TextBlock liveDetail;
+        private Grid contentRoot, contentLayout, detailOverlay;
+        private IInputElement previousFocus;
+        private readonly List<CockpitDial> dials = new List<CockpitDial>();
         private string detailName;
         private readonly Sharing sharing = new Sharing();
         private string inventoryText = "";
@@ -64,7 +67,14 @@ namespace Kulmedia.WindowsMonitor
             var layout = new Grid { Background = Canvas };
             layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(218) });
             layout.ColumnDefinitions.Add(new ColumnDefinition());
-            Content = layout;
+            contentLayout = layout;
+            contentRoot = new Grid { Background = Canvas };
+            contentRoot.Children.Add(layout);
+            Content = contentRoot;
+            PreviewKeyDown += delegate(object sender, KeyEventArgs args)
+            {
+                if (args.Key == Key.Escape && detailOverlay != null) { CloseDetail(); args.Handled = true; }
+            };
 
             var side = new DockPanel { Background = Side, LastChildFill = true };
             layout.Children.Add(side);
@@ -94,7 +104,7 @@ namespace Kulmedia.WindowsMonitor
                 BuildPage();
             };
             nav.Children.Add(menu);
-            ScrollViewer.SetVerticalScrollBarVisibility(menu, ScrollBarVisibility.Hidden);
+            ScrollViewer.SetVerticalScrollBarVisibility(menu, ScrollBarVisibility.Auto);
             ScrollViewer.SetHorizontalScrollBarVisibility(menu, ScrollBarVisibility.Disabled);
             SizeChanged += delegate { menu.MaxHeight = Math.Max(120, ActualHeight - 205); };
 
@@ -104,19 +114,36 @@ namespace Kulmedia.WindowsMonitor
             scroller.Content = main;
             main.Children.Add(Label("WINDOWS 11 / SYSTEM MONITOR", 12, Purple, true));
             heading.Margin = new Thickness(0, 4, 0, 3);
-            main.Children.Add(heading);
+            var overviewHeader = new DockPanel { LastChildFill = true };
+            overviewActions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            DockPanel.SetDock(overviewActions, Dock.Right);
+            overviewActions.Children.Add(OverviewButton("Dashboard", menu));
+            overviewActions.Children.Add(OverviewButton("Cockpit", menu));
+            overviewHeader.Children.Add(overviewActions);
+            overviewHeader.Children.Add(heading);
+            main.Children.Add(overviewHeader);
             status.Margin = new Thickness(0, 0, 0, 17);
             main.Children.Add(status);
+            StateChanged += async delegate { if (WindowState != WindowState.Minimized && !paused) await Refresh(); };
             main.Children.Add(page);
             menu.SelectedItem = "Dashboard";
             timer.Tick += async delegate { await Refresh(); };
             Loaded += async delegate { timer.Start(); await Refresh(); };
-            Closed += delegate { closed = true; timer.Stop(); sharing.Dispose(); if (!busy) collector.Dispose(); };
+            Closing += delegate(object sender, System.ComponentModel.CancelEventArgs args)
+            {
+                if (trayIcon != null && continueInTray && !exitRequested)
+                {
+                    args.Cancel = true;
+                    Hide();
+                    UpdateTray();
+                }
+            };
+            Closed += delegate { closed = true; timer.Stop(); DisposeTray(); sharing.Dispose(); if (!busy) collector.Dispose(); };
         }
 
         private async Task Refresh()
         {
-            if (busy || closed || paused || (WindowState == WindowState.Minimized && !backgroundSampling && !sharing.Enabled)) return;
+            if (busy || closed || paused || ((WindowState == WindowState.Minimized || !IsVisible) && !backgroundSampling && !continueInTray && !sharing.Enabled)) return;
             busy = true;
             try
             {
@@ -137,19 +164,18 @@ namespace Kulmedia.WindowsMonitor
         private void BuildPage()
         {
             heading.Text = view;
-            page.Children.Clear(); values.Clear(); notes.Clear(); charts.Clear();
-            pageReading = null; historyReadings = null; alertLog = null;
+            overviewActions.Visibility = view == "Dashboard" || view == "Cockpit" ? Visibility.Visible : Visibility.Collapsed;
+            page.Children.Clear(); values.Clear(); notes.Clear(); charts.Clear(); dials.Clear();
+            pageReading = null; historyReadings = null; historyStatus = null; alertLog = null; pauseOption = null;
             if (view == "Inventories") { BuildInventory(); return; }
             if (view == "AI connection") { sharing.Build(page); return; }
             if (view != "Dashboard" && view != "Cockpit") { BuildFeaturePage(); return; }
 
             if (view == "Cockpit")
             {
-                var instruments = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-                instruments.Children.Add(Card("CPU", true)); instruments.Children.Add(Card("Memory", true));
-                page.Children.Add(instruments);
-                var secondary = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-                foreach (var metric in Metrics.Skip(2)) secondary.Children.Add(Card(metric, false));
+                page.Children.Add(BuildCockpitDials());
+                var secondary = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
+                foreach (var metric in new[] { "Sensors", "Power", "Network", "Storage" }) secondary.Children.Add(Card(metric, false));
                 page.Children.Add(secondary);
             }
             else
@@ -205,6 +231,8 @@ namespace Kulmedia.WindowsMonitor
             Set("App", "Monitor usage   " + Percent(latest.AppCpu) + " CPU  ·  " + Bytes((ulong)latest.AppMemory) + " working set  ·  5 s sampling", "");
             foreach (var chart in charts)
                 chart.Value.Update(history, chart.Key == "CPU" ? (Func<Sample, double?>)(s => s.Cpu) : chart.Key == "Power" ? (Func<Sample, double?>)(s => s.Charge) : s => s.Ram);
+            foreach (var dial in dials) dial.Update(latest);
+            UpdateTray();
             if (liveDetail != null) liveDetail.Text = Detail(detailName);
             if (pageReading != null) pageReading.Text = Detail(view == "Activity" ? "CPU" : view == "Health" ? "Power" : view);
         }
@@ -218,23 +246,49 @@ namespace Kulmedia.WindowsMonitor
 
         private void OpenDetail(string metric)
         {
+            if (detailOverlay != null) CloseDetail();
             detailName = metric;
-            liveDetail = Label(Detail(metric), 15, Ink);
-            var panel = new DockPanel { Margin = new Thickness(22) };
-            var close = ActionButton("Close");
-            close.HorizontalAlignment = HorizontalAlignment.Right;
-            close.IsCancel = true;
-            DockPanel.SetDock(close, Dock.Bottom);
-            panel.Children.Add(close);
-            panel.Children.Add(new ScrollViewer { Content = liveDetail, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-            var dialog = new Window
+            previousFocus = Keyboard.FocusedElement;
+            liveDetail = Label(Detail(metric), 16, Ink);
+            var surface = new DockPanel { LastChildFill = true };
+            var top = new DockPanel { Margin = new Thickness(0, 0, 0, 20) };
+            var close = ActionButton("Close  ×");
+            close.Foreground = Cyan;
+            close.BorderBrush = Cyan;
+            DockPanel.SetDock(close, Dock.Right);
+            close.Click += delegate { CloseDetail(); };
+            top.Children.Add(close);
+            top.Children.Add(Label(metric, 34, Purple, true));
+            DockPanel.SetDock(top, Dock.Top);
+            surface.Children.Add(top);
+            surface.Children.Add(new ScrollViewer { Content = liveDetail, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            var card = new Border
             {
-                Owner = this, Title = metric + " details", Width = 600, Height = 500, MinWidth = 380,
-                MinHeight = 260, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = Canvas, Foreground = Ink, Content = panel, ShowInTaskbar = false
+                Child = surface, Background = Panel, BorderBrush = BorderColor, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(18), Margin = new Thickness(55, 38, 55, 38), Padding = new Thickness(26)
             };
-            dialog.ShowDialog();
+            KeyboardNavigation.SetTabNavigation(card, KeyboardNavigationMode.Cycle);
+            detailOverlay = new Grid { Background = ColorOf("#CF090B12"), Margin = new Thickness(0) };
+            Grid.SetZIndex(detailOverlay, 10);
+            detailOverlay.Children.Add(card);
+            detailOverlay.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs args)
+            {
+                if (ReferenceEquals(args.OriginalSource, detailOverlay)) CloseDetail();
+            };
+            contentRoot.Children.Add(detailOverlay);
+            contentLayout.IsEnabled = false;
+            close.Focus();
+        }
+
+        private void CloseDetail()
+        {
+            if (detailOverlay == null) return;
+            contentRoot.Children.Remove(detailOverlay);
+            detailOverlay = null;
             liveDetail = null;
+            contentLayout.IsEnabled = true;
+            if (previousFocus != null) Keyboard.Focus(previousFocus);
+            previousFocus = null;
         }
 
         private string Detail(string item)
@@ -294,7 +348,8 @@ namespace Kulmedia.WindowsMonitor
                 { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
             surface.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding")
                 { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-            surface.SetValue(Border.BorderBrushProperty, BorderColor);
+            surface.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush")
+                { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
             surface.SetValue(Border.BorderThicknessProperty, new Thickness(1));
             surface.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
             surface.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
@@ -348,6 +403,17 @@ namespace Kulmedia.WindowsMonitor
                 }
                 InvalidateVisual();
             }
+            private double maximumGap = .15;
+            internal void UpdateRange(IEnumerable<Sample> samples, Func<Sample, double?> selector, DateTime utc, TimeSpan period)
+            {
+                var end = utc.ToUniversalTime();
+                var visible = samples.ToArray();
+                points = visible.Select(selector).ToArray();
+                positions = visible.Select(row => Math.Max(0, Math.Min(1, 1 - (end - row.Time.ToUniversalTime()).TotalSeconds / period.TotalSeconds))).ToArray();
+                maximumGap = Math.Max(60 / period.TotalSeconds, 1.0 / 720) * 1.5;
+                InvalidateVisual();
+            }
+
             protected override void OnRender(DrawingContext dc)
             {
                 var pen = new Pen(accent, 1.5);
@@ -359,7 +425,7 @@ namespace Kulmedia.WindowsMonitor
                     if (!points[i].HasValue) continue;
                     double x = ActualWidth * positions[i];
                     var point = new Point(x, ActualHeight * (1 - points[i].Value / 100));
-                    if (i == 0 || !points[i - 1].HasValue) dc.DrawEllipse(accent, null, point, 2, 2);
+                    if (i == 0 || !points[i - 1].HasValue || positions[i] - positions[i - 1] > maximumGap) dc.DrawEllipse(accent, null, point, 2, 2);
                     else dc.DrawLine(pen, new Point(ActualWidth * positions[i - 1], ActualHeight * (1 - points[i - 1].Value / 100)), point);
                 }
             }
