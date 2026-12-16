@@ -72,7 +72,7 @@ Wi-Fi names and signal information may be unavailable because of macOS privacy r
 
 Choose **AI connection** in the sidebar. All sharing starts off each session. Select individual categories and connect a compatible local-stdio MCP client using the copied configuration. A native companion reads only the current approved snapshot; it performs no scans, commands, stress tests or repairs. Data already received by a client cannot be recalled. A local model can keep inference on the Mac; cloud clients may transmit shared readings to their provider.
 
-[Connection and privacy guide](docs/AI_CONNECTION.md) · [Trial prompts and website examples](docs/MCP_TEST_PROMPTS.md)
+[Connection and privacy guide](docs/AI_CONNECTION.md) · [Trial prompts and website examples](docs/MCP_TEST_PROMPTS.md) · [In-depth AI troubleshooting handbook](docs/AI_TROUBLESHOOTING_GUIDE.md) · [Download handbook PDF](https://kulmedia.com/kamals-mac-app/downloads/AI-Mac-Troubleshooting-Guide.pdf)
 
 Run `python3 Tests/mcp_integration.py ../KamalsMacApp.app/Contents/MacOS/KamalsMacApp` after building for actual stdio tests. No Python is required by the distributed app or companion. Client/model compatibility and real-world overhead require the first user trial.
 
