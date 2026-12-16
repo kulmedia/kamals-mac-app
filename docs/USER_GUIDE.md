@@ -14,27 +14,27 @@ Code by Kulmedia | v0.3 Intel development preview | 15 December 2026
 
 ## Get the app. Install. Explore.
 
-Intel preview v0.3 | macOS 14 or later | No separate runtime download
+Intel test installer v0.3 | macOS 14 or later | Unsigned and not notarised
 
 
-### 01  Get the Intel ZIP
+### 01  Download the installer
 
-Use the companion file Kamals-Mac-App-v0.3-Intel.zip supplied with this manual. For a build from GitHub, open the repository, choose Actions, open the latest successful "Build and checks" run, then download the KamalsMacApp-Intel artifact. GitHub may require sign-in. The artifact contains the app ZIP. Source-code ZIPs do not contain a built app.
-
-
-### 02  Unzip and place the app
-
-Double-click the ZIP in Finder. If you downloaded a GitHub artifact, unzip its outer archive and then the enclosed app ZIP. The result is KamalsMacApp.app. You can open it from that folder, or drag it into Applications to keep it there. macOS may ask permission to copy it.
+Get Kamals-Mac-App-v0.3-Intel.pkg from kulmedia.com/kamals-mac-app/. Use an Intel Mac on macOS 14+. Quit any running copy of the app. A ZIP alternative is also available: unzip it in Finder, then drag KamalsMacApp.app to Applications. GitHub Actions provides the packaged downloads after a successful build; its source-code ZIP is not a built app.
 
 
-### 03  Open the preview
+### 02  Open with Command + O
 
-Double-click KamalsMacApp.app. This is an unsigned, unnotarised development build, not a signed installer or DMG. macOS may block it. Do not disable security protections; use a trusted source build or wait for a signed release if the preview cannot be opened. It needs no administrator helper, browser runtime or account.
+In Finder, open Downloads, select the .pkg and press Command + O, or double-click it. This opens the selected file; it does not override security warnings. Follow Installer to place the app in Applications. It may request administrator authentication. The package contains no install scripts, maintenance tasks, helper, login item or daemon.
 
 
-### 04  Update or remove
+### 03  Review a blocked download
 
-Quit the running app before replacing it with a newer download. Check About for the version. To remove it, quit and move the app bundle to Trash. There is no installed daemon or login item to remove. Persistent multi-day history is not implemented in this preview.
+Only proceed if you intended to download this preview and trust its source. After a blocked-opening attempt, review Apple menu > System Settings > Privacy & Security. If offered, Open Anyway approves that specific item after confirmation and authentication. Do not disable protections globally. Stop for a malware or will-damage-your-computer warning; wait for a signed release if approval is unavailable.
+
+
+### 04  Launch, update or remove
+
+Open KamalsMacApp from Applications. The unsigned app may require its own first-launch review. Choose Dashboard or Cockpit and wait for samples. Quit before updating. To remove it, quit and move the app to Trash. Signing and notarisation are still planned. Apple opening guidance: support.apple.com/en-us/102445
 
 
 ## Your first five minutes.
@@ -535,3 +535,8 @@ The public repository is github.com/kulmedia/kamals-mac-app. Building requires A
 ### Apple silicon and credits
 
 The distributed build targets Intel; sensor validation began on MacBookPro15,1. A native Apple silicon provider and hardware validation are not implemented. You can develop cross-platform code on Intel, but native sensor testing needs suitable hardware. The app and this guide credit Code by Kulmedia.
+
+
+## Optional AI connection — v0.4 addendum
+
+The v0.3 screen walkthrough above remains applicable. The v0.4 test preview adds an **AI connection** sidebar page, off by default with individual data-category selections and separate process-name consent. There is no built-in model or automatic repair. See [setup and privacy](AI_CONNECTION.md) and [saved test prompts](MCP_TEST_PROMPTS.md). Sharing continues the existing five-second sampler when switching apps; pausing or turning sharing off removes access. Local AI stays local only if the selected client/model does.

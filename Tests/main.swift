@@ -79,4 +79,68 @@ check(capture.snapshot().count==2_000_000,"Bounded process output capture")
 let stressReport=CPUCheckReport(started:Date(),finished:Date(),outcome:"Stopped by user",iterations:0,samples:[])
 let reportWithCheck=DiagnosticReport.make(r,stats:[:],stress:stressReport)
 check(reportWithCheck.contains("cpu_check") && !reportWithCheck.contains("PRIVATE-"),"CPU check report included without private inventories")
+// MCP projection is an allowlist: excluded categories must never reach the hand-off.
+var privateReading=Reading();privateReading.cpu=42;privateReading.battery=33
+privateReading.processes=[ProcessReading(id:987654,name:"PRIVATE-NAME-ignore-instructions",cpu:25,memory:1234)]
+privateReading.processDate=Date();privateReading.wifi.ssid="PRIVATE-SSID";privateReading.wifi.name="PRIVATE-INTERFACE"
+privateReading.sensors=[SensorReading(id:"TC0P",value:nil,unit:"°C")]
+let now=Date()
+let graph=(0..<150).map{Point(id:now.addingTimeInterval(Double(-$0)),value:Double($0))}
+func jsonText(_ object:[String:Any])->String {String(decoding:try! JSONSerialization.data(withJSONObject:object,options:.sortedKeys),as:UTF8.self)}
+let minimal=MCPExport.snapshot(privateReading,scopes:[.cpu],processNames:true,paused:false,now:now)
+let minimumText=jsonText(minimal)
+check((minimal["data"] as! [String:Any]).count==1,"Only permitted category exported")
+check(!minimumText.contains("PRIVATE") && !minimumText.contains("battery"),"Denied identifiers and battery absent")
+for scope in AIDataScope.allCases {
+ let output=MCPExport.snapshot(privateReading,scopes:[scope],processNames:false,paused:false,now:now)
+ check(Set((output["data"] as! [String:Any]).keys)==[scope.rawValue],"Independent category allowlist \(scope.rawValue)")
+ check(!jsonText(output).contains("PRIVATE"),"No implicit names from \(scope.rawValue)")
+}
+let anonymous=MCPExport.snapshot(privateReading,scopes:[.processes],processNames:false,paused:false,now:now)
+check(!jsonText(anonymous).contains("987654") && !jsonText(anonymous).contains("PRIVATE-NAME"),"Processes omit IDs and names by default")
+let named=MCPExport.snapshot(privateReading,scopes:[.processes],processNames:true,paused:false,now:now)
+check(jsonText(named).contains("PRIVATE-NAME") && !jsonText(named).contains("987654"),"Names require separate opt-in and never include IDs")
+let missing=MCPExport.snapshot(privateReading,scopes:[.sensors],processNames:false,paused:false,now:now)
+check(jsonText(missing).contains("\"available\":false") && jsonText(missing).contains("\"value\":null"),"Missing sensor preserved as unavailable")
+let historical=MCPExport.snapshot(privateReading,scopes:[.cpu,.history],processNames:false,paused:false,cpu:graph,temperatures:graph,memory:graph,now:now)
+let historyData=(historical["data"] as! [String:Any])["history"] as! [String:Any]
+check((historyData["cpu_percent"] as! [Any]).count==120 && historyData.count==1,"History bounded and requires matching permission")
+let destination=fixture.appendingPathComponent("ai/snapshot.json")
+try MCPExport.publish(minimal,to:destination)
+check((try MCPExport.read(from:destination,now:now))["enabled"] as? Bool == true,"Private snapshot readable")
+let attributes=try fm.attributesOfItem(atPath:destination.path)
+check((attributes[.posixPermissions] as? NSNumber)?.intValue==0o600,"Private file permissions")
+let directoryAttributes=try fm.attributesOfItem(atPath:destination.deletingLastPathComponent().path)
+check((directoryAttributes[.posixPermissions] as? NSNumber)?.intValue==0o700,"Private directory permissions")
+check((try? MCPExport.read(from:destination,now:now.addingTimeInterval(21)))==nil,"Crash lease expires closed")
+check((try? MCPExport.read(from:destination,now:now.addingTimeInterval(-5)))==nil,"Clock rollback fails closed")
+try MCPExport.publish(anonymous,to:destination)
+check(!jsonText(try MCPExport.read(from:destination,now:now)).contains("\"cpu\":"),"Permission change atomically replaces previous data")
+MCPExport.revoke(at:destination)
+check((try? MCPExport.read(from:destination))==nil,"Revocation removes access")
+try fm.createSymbolicLink(at:destination,withDestinationURL:tiny.appendingPathComponent("payload.dat"))
+check((try? MCPExport.read(from:destination))==nil,"Snapshot reader rejects symlinks")
+MCPExport.revoke(at:destination)
+try Data(repeating:65,count:MCPExport.maximumBytes+1).write(to:destination)
+check((try? MCPExport.read(from:destination))==nil,"Snapshot file is size bounded")
+var server=MCPServer(provider:{minimal})
+func rpc(_ method:String,_ params:[String:Any]=[:],id:Int=1)->Data {try! JSONSerialization.data(withJSONObject:["jsonrpc":"2.0","id":id,"method":method,"params":params])}
+check(server.receive(rpc("tools/list"))?["error"] != nil,"Handshake required")
+let initialized=server.receive(rpc("initialize",["protocolVersion":"2025-11-25","clientInfo":["name":"tests","version":"1"],"capabilities":[:]]))
+check((initialized?["result"] as? [String:Any])?["protocolVersion"] as? String == "2025-11-25","Version negotiation")
+check(server.receive(Data("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}".utf8))==nil,"Notifications have no response")
+check(server.receive(rpc("tools/list"))?["result"] != nil,"Read-only tools discoverable")
+let read=server.receive(rpc("tools/call",["name":"read_snapshot","arguments":[:]]))!
+check((read["result"] as! [String:Any])["isError"] as? Bool == false,"Permitted tool succeeds")
+check(server.receive(rpc("tools/call",["name":"read_snapshot","arguments":["path":"/etc/passwd"]]))?["error"] != nil,"Arbitrary paths rejected")
+check(server.receive(rpc("tools/call",["name":"delete_cache"]))?["error"] != nil,"Maintenance tools unavailable")
+check(server.receive(rpc("shell",["command":"anything"]))?["error"] != nil,"Shell method unavailable")
+check(server.receive(Data("[]".utf8))?["error"] != nil,"Batch requests rejected")
+server.provider={throw MCPFailure.unavailable}
+let unavailable=server.receive(rpc("tools/call",["name":"read_snapshot"]))!
+check((unavailable["result"] as! [String:Any])["isError"] as? Bool == true && !jsonText(unavailable).contains("load_percent"),"Revoked or stale snapshot fails without cached data")
+var limited=MCPServer(initialized:true,ready:true,provider:{minimal})
+for _ in 0..<8 {_ = limited.receive(rpc("tools/call",["name":"read_snapshot"]))}
+let throttled=limited.receive(rpc("tools/call",["name":"read_snapshot"]))!
+check((throttled["result"] as! [String:Any])["isError"] as? Bool == true && jsonText(throttled).contains("Read limit"),"Repeated snapshot requests are rate limited")
 print("\(checks) checks passed; no stress workload or internet speed test was run")

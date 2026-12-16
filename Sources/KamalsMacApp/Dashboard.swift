@@ -8,26 +8,29 @@ struct Dashboard:View {
  var body:some View {
  NavigationSplitView {
  VStack(alignment:.leading,spacing:16){HStack(spacing:10){MarkIcon();Text("Kamal’s\nMac App").font(.system(size:19,weight:.semibold))}.padding(.horizontal,16).padding(.top,20)
- List(selection:$selection){Section("MONITOR"){ForEach(["Overview","Activity","Memory","Sensors"],id:\.self){item in nav(item)}};Section("MAC CARE"){ForEach(["Storage","Network","Devices","Programs","Printers","Antivirus","Health","CPU check"],id:\.self){item in nav(item)}};Section("PROJECT"){nav("Diagnostics");nav("About")}}.listStyle(.sidebar)
- VStack(alignment:.leading,spacing:7){Label("Read-only by design",systemImage:"lock.shield").foregroundStyle(cyan);Text(monitor.reading.model);Text("Code by Kulmedia · 0.3")}.font(.caption).foregroundStyle(muted).padding(18)
+ List(selection:$selection){Section("MONITOR"){ForEach(["Overview","Activity","Memory","Sensors"],id:\.self){item in nav(item)}};Section("MAC CARE"){ForEach(["Storage","Network","Devices","Programs","Printers","Antivirus","Health","CPU check"],id:\.self){item in nav(item)}};Section("PROJECT"){nav("AI connection");nav("Diagnostics");nav("About")}}.listStyle(.sidebar)
+ VStack(alignment:.leading,spacing:7){Label("Read-only by design",systemImage:"lock.shield").foregroundStyle(cyan);Text(monitor.reading.model);Text("Code by Kulmedia · 0.4")}.font(.caption).foregroundStyle(muted).padding(18)
  }.navigationSplitViewColumnWidth(min:200,ideal:225,max:265)
  } detail: {
  ScrollView {VStack(alignment:.leading,spacing:20){header
  HStack(spacing:8){Circle().fill(monitor.paused ? .orange:cyan).frame(width:5,height:5);Text(monitor.hasSample ? monitor.reading.date.formatted(date:.omitted,time:.standard):"Waiting for first reading");Text(monitor.paused ? "Paused":"Local readings · no simulated values").foregroundStyle(muted);Spacer()}.font(.caption)
  page
- Text("5-second active sampling · processes every third sample · capped history · unavailable sensors stay unavailable").font(.system(size:10)).foregroundStyle(muted)
+ Text("5-second sampling while active or AI sharing is enabled · processes every third sample · capped history · unavailable sensors stay unavailable").font(.system(size:10)).foregroundStyle(muted)
  }.padding(26).frame(maxWidth:1500,alignment:.leading)}.background(Color(red:0.035,green:0.045,blue:0.065))
  }
  .frame(minWidth:1160,minHeight:760).buttonStyle(NeonButtonStyle()).preferredColorScheme(.dark).tint(purple).accessibilityHidden(zoom.selected != nil)
  .overlay{if let selected=zoom.selected{expanded(selected)}}
  .environmentObject(monitor).environmentObject(zoom).environmentObject(storage).environmentObject(network).environmentObject(devices).environmentObject(inventory).environmentObject(stress)
  .onAppear{monitor.start();storage.refresh()}
+ .onChange(of:monitor.paused){monitor.ai.update(monitor)}
+ .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in monitor.refresh()}
  .onChange(of:selection){ zoom.close();if selection=="Storage"{storage.refresh()}}
  }
- func nav(_ item:String)->some View{Label(item,systemImage:symbols[item] ?? "circle").padding(.vertical,5).tag(item)}
+ func nav(_ item:String)->some View{Label(item,systemImage:item=="AI connection" ? "point.3.connected.trianglepath.dotted" : symbols[item] ?? "circle").padding(.vertical,5).tag(item)}
  var header:some View{HStack(alignment:.center,spacing:16){VStack(alignment:.leading,spacing:5){Text(selection=="Overview" ? (mode=="Cockpit" ? "Mac cockpit.":"Your Mac, at a glance."):selection=="Network" ? "Wi-Fi & internet.":selection=="Devices" ? "Drives & devices.":selection+".").font(.system(size:30,weight:.bold)).fixedSize(horizontal:false,vertical:true);Text(subtitle).font(.callout).foregroundStyle(muted)}.frame(maxWidth:.infinity,alignment:.leading);DashboardControls(mode:$mode,paused:$monitor.paused,showLayouts:selection=="Overview",refreshing:monitor.busy){monitor.refresh()}}}
  var subtitle:String{switch selection{case "Memory":return "RAM, swap and the processes using them.";case "Storage":return "Volume capacity, folders and the files taking space.";case "Network":return "Link speed, current traffic and an optional download test.";case "Devices":return "Mounted volumes and connected USB devices.";case "Sensors":return "Sources, raw channels and session statistics.";case "Diagnostics":return "Preview a redacted report before saving it.";case "About":return "Open source. Intel first. Code by Kulmedia.";default:return "Observe first. No system changes."}}
  @ViewBuilder var page:some View{switch selection{
+ case "AI connection":AIConnectionView().environmentObject(monitor.ai)
  case "Overview":if mode=="Cockpit"{cockpit}else{rows([.cpu,.temp,.fans]);rows([.battery,.memory,.volume]);rows([.wifi,.traffic,.gpu])}
  case "Programs":card(.programs)
  case "Printers":card(.printers)

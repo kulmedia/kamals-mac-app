@@ -11,9 +11,17 @@ jobs:
         run: ./build.sh
       - name: Verify monitoring, privacy and storage bounds
         run: ./test.sh
+      - name: Verify MCP transport and privacy
+        run: python3 Tests/mcp_integration.py ../KamalsMacApp.app/Contents/MacOS/KamalsMacApp
       - name: Package unsigned Intel preview
         run: ditto -c -k --keepParent ../KamalsMacApp.app KamalsMacApp-Intel.zip
+      - name: Build unsigned test installer
+        run: |
+          ./package.sh
+          cp ../Kamals-Mac-App-v0.4-Intel.pkg KamalsMacApp-Intel.pkg
       - uses: actions/upload-artifact@v4
         with:
           name: KamalsMacApp-Intel
-          path: KamalsMacApp-Intel.zip
+          path: |
+            KamalsMacApp-Intel.zip
+            KamalsMacApp-Intel.pkg
