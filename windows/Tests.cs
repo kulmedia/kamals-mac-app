@@ -23,6 +23,8 @@ namespace Kulmedia.WindowsMonitor
         [STAThread]
         public static void Main(string[] args)
         {
+            Environment.SetEnvironmentVariable("KULMEDIA_PC_APP_DATA", Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                "TestData-" + Guid.NewGuid().ToString("N")));
             Check(Collector.CpuPercent(25, 100) == 75, "CPU delta");
             Check(Collector.CpuPercent(0, 0) == null && Collector.CpuPercent(102, 101) == null, "Invalid CPU delta");
             Check(Collector.Rate(100, 140, 2) == 20 && Collector.Rate(100, 99, 2) == null, "Network reset");
@@ -44,7 +46,7 @@ namespace Kulmedia.WindowsMonitor
             Check(projected.Count == 2 && !projected.ContainsKey("power"), "Category allowlist");
             Check(!json.Serialize(projected).Contains("fixture-sensitive"), "Process names redacted");
             Check(json.Serialize(Sharing.Project(sample, new[] { "processes" }, true)).Contains("fixture-sensitive"), "Explicit names");
-            Check(!Sharing.Fresh(1, 1 + Stopwatch.Frequency * 21), "Stale snapshot rejected");
+            Check(!Sharing.Fresh(1, 1 + TimeSpan.TicksPerSecond * 21), "Stale snapshot rejected");
 
             var app = new Application();
             var window = new MonitorWindow();
@@ -68,7 +70,7 @@ namespace Kulmedia.WindowsMonitor
             Check(options["Cpu"].IsChecked == false && options["Processes"].IsChecked == false, "Deselect all");
             options["Cpu"].IsChecked = true;
             allow.IsChecked = true;
-            Check(allow.IsChecked == true, "Pipe opens using current-user ACL");
+            Check(allow.IsChecked == true, "Snapshot directory opens with current-user ACL");
             var replies = Probe();
             Check(replies[0].Contains("sharing_status") && replies[0].Contains("read_snapshot") && !replies[0].Contains("repair"), "Tool allowlist");
             Check(Convert.ToBoolean(Payload(replies[1])["sharing_enabled"]), "Live sharing status");
