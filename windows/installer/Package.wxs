@@ -1,0 +1,41 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Kamals PC App Preview" Manufacturer="Code by Kulmedia" Version="0.1.0"
+           UpgradeCode="{C8ACC146-C390-4BE5-AD1D-C67A70C12951}" Scope="perUser"
+           InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="A newer Kamals PC App build is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://kulmedia.com/kamals-pc-app/" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserProgramsDirectory" Name="Programs">
+        <Directory Id="KulmediaProgramsDirectory" Name="Code by Kulmedia">
+          <Directory Id="AppDirectory" Name="Kamals PC App">
+            <Component Id="ApplicationFiles" Guid="{F5FFDE23-F7B2-4D05-85BF-049944CC08D5}">
+              <File Id="AppExecutable" Source="$(var.AppBuildDirectory)\KamalsPCApp.exe" />
+              <File Id="AppLicense" Source="$(var.RepositoryDirectory)\LICENSE" Name="LICENSE.txt" />
+              <RemoveFolder Id="RemoveAppDirectory" Directory="AppDirectory" On="uninstall" />
+              <RemoveFolder Id="RemoveKulmediaProgramsDirectory" Directory="KulmediaProgramsDirectory" On="uninstall" />
+              <RemoveFolder Id="RemoveUserProgramsDirectory" Directory="UserProgramsDirectory" On="uninstall" />
+              <RegistryValue Root="HKCU" Key="Software\Code by Kulmedia\Kamals PC App" Name="InstallDirectory"
+                             Type="string" Value="[AppDirectory]" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuEntry" Guid="{636BFE6D-06E7-4421-ABA0-40914105694A}">
+        <Shortcut Id="StartMenuShortcut" Name="Kamals PC App" Target="[#AppExecutable]"
+                  WorkingDirectory="AppDirectory" />
+        <RegistryValue Root="HKCU" Key="Software\Code by Kulmedia\Kamals PC App" Name="StartMenuEntry"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Complete" Title="Kamals PC App">
+      <ComponentRef Id="ApplicationFiles" />
+      <ComponentRef Id="StartMenuEntry" />
+    </Feature>
+  </Package>
+</Wix>
