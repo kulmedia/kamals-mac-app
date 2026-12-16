@@ -40,6 +40,30 @@ namespace Kulmedia.WindowsMonitor
             Check(!alert.Observe(observed, 92, 90, false) &&
                 !alert.Observe(observed.AddSeconds(25), 94, 90, false) &&
                 !alert.Observe(observed.AddSeconds(30), 95, 90, false), "Stale observations break alert streak");
+            var historyRoot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "HistoryTest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(historyRoot);
+            var historyPath = Path.Combine(historyRoot, "history.csv");
+            try
+            {
+                var diskHistory = new LocalHistory(historyPath);
+                var now = DateTime.UtcNow;
+                var reading = new Sample { Time = now.AddMinutes(-3), Cpu = 42.5, Processes =
+                    new List<ProcessRow> { new ProcessRow { Name = "history-private-marker" } } };
+                diskHistory.Append(reading);
+                diskHistory.Append(new Sample { Time = now.AddMinutes(-2), Ram = 73.5 });
+                var last = new LocalHistory(historyPath).Read(now);
+                Check(last.Count == 2 && last[0].Cpu == 42.5 && last[1].Ram == 73.5 &&
+                    !File.ReadAllText(historyPath).Contains("history-private-marker"), "Disk history round trip and numeric allowlist");
+                Check(LocalHistory.Merge(last, new[] { new Sample { Time = now.AddDays(-31) } }, now).Count == 2,
+                    "History retention");
+                Check(LocalHistory.Buckets(last, now, TimeSpan.FromHours(1)).Count() == 2,
+                    "History preserves empty intervals");
+            }
+            finally
+            {
+                if (File.Exists(historyPath)) File.Delete(historyPath);
+                Directory.Delete(historyRoot);
+            }
             using (var collector = new Collector())
             {
                 var first = collector.Collect();
@@ -69,10 +93,31 @@ namespace Kulmedia.WindowsMonitor
             var navigation = Find<ListBox>(window).Single();
             navigation.SelectedItem = "Dashboard";
             Pump(250);
-            if (args.Length > 0) Capture(window, args[0], "Kamals-PC-App-Dashboard.png");
+            if (args.Length > 0) Capture(window, args[0], "PC-App-vNext-Dashboard.png");
             navigation.SelectedItem = "Cockpit";
             Pump(250);
-            if (args.Length > 0) Capture(window, args[0], "Kamals-PC-App-Cockpit.png");
+            if (args.Length > 0) Capture(window, args[0], "PC-App-vNext-Cockpit.png");
+            var dial = Find<Button>(window).Single(button =>
+                System.Windows.Automation.AutomationProperties.GetName(button) == "Expand CPU load");
+            dial.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(200);
+            var closeDetail = Find<Button>(window).Single(button => object.Equals(button.Content, "Close  ×"));
+            closeDetail.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!Find<Button>(window).Any(button => object.Equals(button.Content, "Close  ×")), "Live detail closes");
+            navigation.SelectedItem = "History";
+            Pump(300);
+            var month = Find<Button>(window).Single(button => object.Equals(button.Content, "30 days"));
+            month.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Find<TextBlock>(window).Any(label => label.Text.Contains("30 days")), "History range switched");
+            if (args.Length > 0) Capture(window, args[0], "PC-App-vNext-History.png");
+            navigation.SelectedItem = "Settings";
+            Pump(200);
+            var tray = Find<CheckBox>(window).Single(option => object.Equals(option.Content, "Show a Windows notification-area icon"));
+            var backgroundOption = Find<CheckBox>(window).Single(option => object.Equals(option.Content, "Keep monitoring in the tray when I close the window"));
+            Check(tray.IsChecked == false && !backgroundOption.IsEnabled, "Tray stays off at launch");
+            tray.IsChecked = true;
+            Check(backgroundOption.IsEnabled, "Background option depends on tray icon");
+            tray.IsChecked = false;
             navigation.SelectedItem = "AI connection";
             Pump(250);
             var options = Find<CheckBox>(window).ToDictionary(box => (string)box.Content);
