@@ -15,7 +15,7 @@ using System.Windows.Threading;
 
 namespace Kulmedia.WindowsMonitor
 {
-    internal sealed class MonitorWindow : Window
+    internal sealed partial class MonitorWindow : Window
     {
         private static readonly Brush Canvas = ColorOf("#10111A"), Side = ColorOf("#161824"),
             Panel = ColorOf("#1D2030"), BorderColor = ColorOf("#363950"), Ink = ColorOf("#F0F1FA"),
@@ -62,7 +62,7 @@ namespace Kulmedia.WindowsMonitor
             Background = Canvas; Foreground = Ink; FontFamily = new FontFamily("Segoe UI");
             UseLayoutRounding = true;
             var layout = new Grid { Background = Canvas };
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(204) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(218) });
             layout.ColumnDefinitions.Add(new ColumnDefinition());
             Content = layout;
 
@@ -81,11 +81,12 @@ namespace Kulmedia.WindowsMonitor
             var menu = new ListBox
             {
                 Background = Side, Foreground = Ink, BorderThickness = new Thickness(0), FontSize = 15,
-                Padding = new Thickness(0), ItemsSource = new[] { "Dashboard", "Cockpit", "Inventories", "AI connection" }
+                Padding = new Thickness(0), ItemsSource = NavigationRows()
             };
             var itemStyle = new Style(typeof(ListBoxItem));
             itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 10, 8, 10)));
             menu.ItemContainerStyle = itemStyle;
+            menu.ItemContainerStyle.Setters.Add(new EventSetter(LoadedEvent, new RoutedEventHandler(StyleNavigationRow)));
             menu.SelectionChanged += delegate
             {
                 if (menu.SelectedItem == null) return;
@@ -93,6 +94,8 @@ namespace Kulmedia.WindowsMonitor
                 BuildPage();
             };
             nav.Children.Add(menu);
+            ScrollViewer.SetVerticalScrollBarVisibility(menu, ScrollBarVisibility.Auto);
+            SizeChanged += delegate { menu.MaxHeight = Math.Max(120, ActualHeight - 205); };
 
             var scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             Grid.SetColumn(scroller, 1); layout.Children.Add(scroller);
@@ -104,7 +107,7 @@ namespace Kulmedia.WindowsMonitor
             status.Margin = new Thickness(0, 0, 0, 17);
             main.Children.Add(status);
             main.Children.Add(page);
-            menu.SelectedIndex = 0;
+            menu.SelectedItem = "Dashboard";
             timer.Tick += async delegate { await Refresh(); };
             Loaded += async delegate { timer.Start(); await Refresh(); };
             Closed += delegate { closed = true; timer.Stop(); sharing.Dispose(); if (!busy) collector.Dispose(); };
@@ -112,16 +115,17 @@ namespace Kulmedia.WindowsMonitor
 
         private async Task Refresh()
         {
-            if (busy || closed || (WindowState == WindowState.Minimized && !sharing.Enabled)) return;
+            if (busy || closed || paused || (WindowState == WindowState.Minimized && !backgroundSampling && !sharing.Enabled)) return;
             busy = true;
             try
             {
                 var sample = await Task.Run(() => collector.Collect());
-                if (closed) return;
+                if (closed || paused) return;
                 latest = sample;
                 history.Add(sample);
                 if (history.Count > 120) history.RemoveAt(0);
                 sharing.Update(sample);
+                UpdatePages(sample);
                 Render();
             }
             catch (InvalidOperationException) { status.Text = "Sample unavailable · retrying"; }
@@ -133,8 +137,10 @@ namespace Kulmedia.WindowsMonitor
         {
             heading.Text = view;
             page.Children.Clear(); values.Clear(); notes.Clear(); charts.Clear();
+            pageReading = null; historyReadings = null; alertLog = null;
             if (view == "Inventories") { BuildInventory(); return; }
             if (view == "AI connection") { sharing.Build(page); return; }
+            if (view != "Dashboard" && view != "Cockpit") { BuildFeaturePage(); return; }
 
             if (view == "Cockpit")
             {
@@ -167,7 +173,7 @@ namespace Kulmedia.WindowsMonitor
             number.Margin = new Thickness(0, 8, 0, 4);
             values[metric] = number;
             content.Children.Add(number);
-            if (metric == "CPU" || metric == "Memory")
+            if (metric == "CPU" || metric == "Memory" || metric == "Power")
             {
                 var chart = new Chart(accent) { Height = instrument ? 66 : 31, Margin = new Thickness(0, 1, 0, 5) };
                 content.Children.Add(chart);
@@ -194,11 +200,12 @@ namespace Kulmedia.WindowsMonitor
             Set("Network", Speed(latest.Down), "Download  ·  Upload " + Speed(latest.Up));
             Set("Power", Percent(latest.Charge), latest.Battery + " · " + latest.Power);
             Set("Storage", Speed(latest.DiskRead), "Read  ·  Write " + Speed(latest.DiskWrite));
-            Set("Sensors", "Unavailable", "GPU activity, temperatures and fan speeds");
+            Set("Sensors", "On demand", "Open Sensors in the sidebar to read Windows hardware providers.");
             Set("App", "Monitor usage   " + Percent(latest.AppCpu) + " CPU  ·  " + Bytes((ulong)latest.AppMemory) + " working set  ·  5 s sampling", "");
             foreach (var chart in charts)
-                chart.Value.Update(history, chart.Key == "CPU" ? (Func<Sample, double?>)(s => s.Cpu) : s => s.Ram);
+                chart.Value.Update(history, chart.Key == "CPU" ? (Func<Sample, double?>)(s => s.Cpu) : chart.Key == "Power" ? (Func<Sample, double?>)(s => s.Charge) : s => s.Ram);
             if (liveDetail != null) liveDetail.Text = Detail(detailName);
+            if (pageReading != null) pageReading.Text = Detail(view == "Activity" ? "CPU" : view == "Health" ? "Power" : view);
         }
 
         private void Set(string key, string value, string note)
@@ -234,14 +241,14 @@ namespace Kulmedia.WindowsMonitor
             switch (item)
             {
                 case "CPU":
-                    return "Total CPU: " + Percent(latest.Cpu) +
+                    return "Total CPU: " + Percent(latest.Cpu) + "\nProcessor performance relative to nominal: " + Percent(latest.CpuPerformance) +
                         "\n\nTop accessible processes · 100% per logical core · working sets can overlap\n\n" +
                         string.Join("\n", latest.Processes.Select(p => p.Name + "    " + Percent(p.Cpu) + "    " + Bytes((ulong)p.Memory)));
                 case "Memory":
                     return "Physical RAM used: " + Percent(latest.Ram) + "\nAvailable: " +
                         (latest.Total > 0 ? Bytes(latest.Available) : "Unavailable") +
                         "\nPages read from disk: " + Number(latest.PagesIn) + "/s\nPages written to disk: " + Number(latest.PagesOut) + "/s\n\n" +
-                        "Page counters include mapped-file I/O. Pagefile occupancy is unavailable. " +
+                        "Pagefile occupancy reported by Windows: " + Percent(latest.PagefileUse) + "\nPage counters include mapped-file I/O. " +
                         "If low available memory and sustained page reads coincide with slowdowns, review the largest working sets in CPU details.";
                 case "Network":
                     return "Download: " + Speed(latest.Down) + "\nUpload: " + Speed(latest.Up) +
@@ -249,7 +256,7 @@ namespace Kulmedia.WindowsMonitor
                         "\n\nTotals cover matched active interfaces, including virtual adapters where visible. VPN traffic can be counted twice. SSID and signal strength are unavailable.";
                 case "Power": return latest.Battery + "\nCharge: " + Percent(latest.Charge) + "\n" + latest.Power + "\nCharger wattage and battery health are unavailable.";
                 case "Storage": return "Physical disk read: " + Speed(latest.DiskRead) + "\nPhysical disk write: " + Speed(latest.DiskWrite) + "\n\nOpen Inventories to refresh volume free space and program size estimates.";
-                default: return "GPU activity, temperatures and fan speeds are unavailable in this prototype. No vendor sensor provider or privileged component is installed by the app.";
+                default: return "Open Sensors in the sidebar to refresh Windows GPU-engine and firmware thermal-zone readings. Component temperatures and fan RPM depend on the hardware provider.";
             }
         }
 
