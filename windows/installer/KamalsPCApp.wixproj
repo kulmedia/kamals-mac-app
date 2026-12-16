@@ -1,0 +1,9 @@
+<Project Sdk="WixToolset.Sdk/4.0.6">
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputName>Kamals-PC-App-Windows-11-Preview</OutputName>
+    <AppBuildDirectory Condition="'$(AppBuildDirectory)' == ''">$(MSBuildThisFileDirectory)..\bin</AppBuildDirectory>
+    <RepositoryDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))</RepositoryDirectory>
+    <DefineConstants>$(DefineConstants);AppBuildDirectory=$(AppBuildDirectory);RepositoryDirectory=$(RepositoryDirectory)</DefineConstants>
+  </PropertyGroup>
+</Project>
