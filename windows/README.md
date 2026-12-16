@@ -4,7 +4,7 @@
 
 A separate Windows edition of Kamal’s Mac App. The WPF dashboard reads local Windows data. Dashboard and Cockpit share one collector. Open a card for details and press Escape to close it. Use Inventories to refresh volume, program and printer information.
 
-The graphite surfaces, purple and cyan accents, dark sidebar, large typography and two views follow the macOS v0.5 project. The Windows prototype has no telemetry, updater, persistent history, automatic maintenance or browser runtime.
+The graphite surfaces, purple and cyan accents, dark sidebar, large typography and two views follow the macOS v0.5 project. The Windows prototype has no telemetry, updater, automatic maintenance or browser runtime.
 
 ## Build and test locally
 
@@ -38,9 +38,9 @@ The sampler uses one background collection every five seconds and refreshes acce
 
 ## Mac-style tools on Windows
 
-The grouped sidebar brings together Overview views, activity, memory, history, alerts, hardware, inventories, diagnostics, settings and project links. History records up to 1,440 one-minute numeric samples per session with CSV export. CPU, RAM and battery alerts are opt-in, with a three-sample threshold and ten-minute cooldown. Diagnostics previews a numeric JSON export. Maintenance provides startup, folder-size and storage-provider health reviews. Folder review skips links and uses entry and time limits. Sampling can pause or continue when minimised.
+The Dashboard and Cockpit switch at the top of the overview carries over from the Mac layout. Cockpit uses three ticked dials for CPU, CPU temperature and RAM. The CPU-temperature dial explicitly stays unavailable on systems without a reliable component sensor. Expanded cards stay inside the main window and close with Escape, the close button or the backdrop. The grouped sidebar brings together Overview views, activity, memory, history, alerts, hardware, inventories, diagnostics, settings and project links. History shows 1 hour, 24 hours, 7 days and 30 days, with averaged charts and raw CSV export for the selected range. Session history keeps up to 1,440 minute samples in memory. Opt-in local saving makes up to 30 days and 43,200 minute rows available across launches. Only numeric metrics and timestamps are stored. Saving starts off at each launch. CPU, RAM and battery alerts are opt-in, with a three-sample threshold and ten-minute cooldown. Diagnostics previews a numeric JSON export. Maintenance provides startup, folder-size and storage-provider health reviews. Folder review skips links and uses entry and time limits. Sampling can pause or continue when minimised. An opt-in Windows tray icon shows CPU and RAM in its tooltip and offers Show, Pause and Quit. An additional setting keeps the app in the tray when the main window closes.
 
-The Updates page links to the project. Network includes an optional 5 MB Cloudflare default-route download estimate, cancellable with a 20-second limit. Cloudflare receives the user's IP and request metadata. The preview does not yet offer the Mac edition’s upload/latency test, guarded CPU load test, persistent history, battery wattage, signed update feed or cache deletion. WMI and PDH can report unavailable readings on specific systems.
+The Updates page links to the project. Network includes an optional 5 MB Cloudflare default-route download estimate, cancellable with a 20-second limit. Cloudflare receives the user's IP and request metadata. The preview does not yet offer the Mac edition’s upload/latency test, guarded CPU load test, battery wattage, signed update feed or cache deletion. WMI and PDH can report unavailable readings on specific systems.
 
 ## Optional local MCP
 
