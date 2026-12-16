@@ -17,6 +17,7 @@ $archiveParent = Split-Path -Parent $archive
 $staging = Join-Path $archiveParent ('.pcapp-package-' + [Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($staging) | Out-Null
 $temporaryArchive = Join-Path $archiveParent ([Guid]::NewGuid().ToString('N') + '.zip')
+$backupArchive = $temporaryArchive + '.bak'
 $expectedFiles = @('KamalsPCApp.exe','LICENSE.txt','README.txt','SHA256SUMS.txt')
 try {
     Copy-Item -LiteralPath $executable -Destination $staging
@@ -55,7 +56,7 @@ https://github.com/kulmedia/kamals-mac-app/tree/windows-11/windows
         if ($verified -ne $binaryHash) { throw 'Packaged executable checksum mismatch.' }
     } finally { $zip.Dispose() }
 
-    if ([IO.File]::Exists($archive)) { [IO.File]::Replace($temporaryArchive, $archive, $null) }
+    if ([IO.File]::Exists($archive)) { [IO.File]::Replace($temporaryArchive, $archive, $backupArchive) }
     else { [IO.File]::Move($temporaryArchive, $archive) }
     Get-FileHash -LiteralPath $archive -Algorithm SHA256
 } finally {
@@ -64,5 +65,6 @@ https://github.com/kulmedia/kamals-mac-app/tree/windows-11/windows
         if ([IO.File]::Exists($stagedFile)) { [IO.File]::Delete($stagedFile) }
     }
     if ([IO.File]::Exists($temporaryArchive)) { [IO.File]::Delete($temporaryArchive) }
+    if ([IO.File]::Exists($backupArchive)) { [IO.File]::Delete($backupArchive) }
     [IO.Directory]::Delete($staging)
 }
