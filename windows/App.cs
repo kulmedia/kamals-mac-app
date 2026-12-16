@@ -84,7 +84,7 @@ namespace Kulmedia.WindowsMonitor
                 Padding = new Thickness(0), ItemsSource = NavigationRows()
             };
             var itemStyle = new Style(typeof(ListBoxItem));
-            itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 10, 8, 10)));
+            itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 5, 8, 5)));
             menu.ItemContainerStyle = itemStyle;
             menu.ItemContainerStyle.Setters.Add(new EventSetter(LoadedEvent, new RoutedEventHandler(StyleNavigationRow)));
             menu.SelectionChanged += delegate
@@ -94,7 +94,8 @@ namespace Kulmedia.WindowsMonitor
                 BuildPage();
             };
             nav.Children.Add(menu);
-            ScrollViewer.SetVerticalScrollBarVisibility(menu, ScrollBarVisibility.Auto);
+            ScrollViewer.SetVerticalScrollBarVisibility(menu, ScrollBarVisibility.Hidden);
+            ScrollViewer.SetHorizontalScrollBarVisibility(menu, ScrollBarVisibility.Disabled);
             SizeChanged += delegate { menu.MaxHeight = Math.Max(120, ActualHeight - 205); };
 
             var scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
