@@ -28,10 +28,14 @@ namespace Kulmedia.WindowsMonitor
         private readonly TextBlock status = Label("Waiting for first sample", 13, Cyan);
         private readonly Dictionary<string, TextBlock> values = new Dictionary<string, TextBlock>();
         private readonly Dictionary<string, TextBlock> notes = new Dictionary<string, TextBlock>();
-        private readonly Dictionary<string, Chart> charts = new Dictionary<string, Chart>();
+        private readonly List<LiveGraph> charts = new List<LiveGraph>();
+        private readonly List<LiveGraph> detailCharts = new List<LiveGraph>();
         private Sample latest = new Sample();
         private bool busy, closed;
-        private string view = "Dashboard";
+        private string view = "Overview";
+        private bool cockpit;
+        private Border layoutSwitch;
+        private Button dashboardSegment, cockpitSegment, pauseControl, refreshControl;
         private TextBlock liveDetail;
         private Grid contentRoot, contentLayout, detailOverlay;
         private IInputElement previousFocus;
@@ -116,17 +120,19 @@ namespace Kulmedia.WindowsMonitor
             heading.Margin = new Thickness(0, 4, 0, 3);
             var overviewHeader = new DockPanel { LastChildFill = true };
             overviewActions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            DockPanel.SetDock(overviewActions, Dock.Right);
-            overviewActions.Children.Add(OverviewButton("Dashboard", menu));
-            overviewActions.Children.Add(OverviewButton("Cockpit", menu));
-            overviewHeader.Children.Add(overviewActions);
+            CreateToolbar();
+            var toolbar = new Border { Child = overviewActions, Padding = new Thickness(4), CornerRadius = new CornerRadius(13),
+                BorderThickness = new Thickness(1), BorderBrush = BorderColor, Background = Side,
+                VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(toolbar, Dock.Right);
+            overviewHeader.Children.Add(toolbar);
             overviewHeader.Children.Add(heading);
             main.Children.Add(overviewHeader);
             status.Margin = new Thickness(0, 0, 0, 17);
             main.Children.Add(status);
             StateChanged += async delegate { if (WindowState != WindowState.Minimized && !paused) await Refresh(); };
             main.Children.Add(page);
-            menu.SelectedItem = "Dashboard";
+            menu.SelectedItem = "Overview";
             timer.Tick += async delegate { await Refresh(); };
             Loaded += async delegate { timer.Start(); await Refresh(); };
             Closing += delegate(object sender, System.ComponentModel.CancelEventArgs args)
@@ -141,37 +147,37 @@ namespace Kulmedia.WindowsMonitor
             Closed += delegate { closed = true; timer.Stop(); DisposeTray(); sharing.Dispose(); if (!busy) collector.Dispose(); };
         }
 
-        private async Task Refresh()
+        private async Task Refresh(bool manual = false)
         {
-            if (busy || closed || paused || ((WindowState == WindowState.Minimized || !IsVisible) && !backgroundSampling && !continueInTray && !sharing.Enabled)) return;
+            if (busy || closed || (!manual && paused) || ((WindowState == WindowState.Minimized || !IsVisible) && !backgroundSampling && !continueInTray && !sharing.Enabled)) return;
             busy = true;
+            UpdateToolbar();
             try
             {
                 var sample = await Task.Run(() => collector.Collect());
-                if (closed || paused) return;
+                if (closed || (!manual && paused)) return;
                 latest = sample;
                 history.Add(sample);
                 if (history.Count > 120) history.RemoveAt(0);
-                sharing.Update(sample);
-                UpdatePages(sample);
+                if (!paused) { sharing.Update(sample); UpdatePages(sample); }
                 Render();
             }
             catch (InvalidOperationException) { status.Text = "Sample unavailable · retrying"; }
             catch (System.ComponentModel.Win32Exception) { status.Text = "Windows readings unavailable · retrying"; }
-            finally { busy = false; if (closed) collector.Dispose(); }
+            finally { busy = false; if (closed) collector.Dispose(); else UpdateToolbar(); }
         }
 
         private void BuildPage()
         {
             heading.Text = view;
-            overviewActions.Visibility = view == "Dashboard" || view == "Cockpit" ? Visibility.Visible : Visibility.Collapsed;
+            UpdateToolbar();
             page.Children.Clear(); values.Clear(); notes.Clear(); charts.Clear(); dials.Clear();
             pageReading = null; historyReadings = null; historyStatus = null; alertLog = null; pauseOption = null;
             if (view == "Inventories") { BuildInventory(); return; }
             if (view == "AI connection") { sharing.Build(page); return; }
-            if (view != "Dashboard" && view != "Cockpit") { BuildFeaturePage(); return; }
+            if (view != "Overview") { BuildFeaturePage(); return; }
 
-            if (view == "Cockpit")
+            if (cockpit)
             {
                 page.Children.Add(BuildCockpitDials());
                 var secondary = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
@@ -200,19 +206,14 @@ namespace Kulmedia.WindowsMonitor
             number.Margin = new Thickness(0, 8, 0, 4);
             values[metric] = number;
             content.Children.Add(number);
-            if (metric == "CPU" || metric == "Memory" || metric == "Power")
-            {
-                var chart = new Chart(accent) { Height = instrument ? 66 : 31, Margin = new Thickness(0, 1, 0, 5) };
-                content.Children.Add(chart);
-                charts[metric] = chart;
-            }
+            AddMetricGraphs(content, metric, charts, false);
             var note = Label("", 13, Muted);
             note.MinHeight = 38;
             notes[metric] = note;
             content.Children.Add(note);
             var button = ActionButton(content);
             button.Margin = new Thickness(4);
-            button.MinHeight = instrument ? 215 : view == "Cockpit" ? 134 : 175;
+            button.MinHeight = instrument ? 215 : cockpit ? 150 : 195;
             AutomationProperties.SetName(button, "Expand " + metric);
             button.Click += delegate { OpenDetail(metric); };
             return button;
@@ -221,7 +222,7 @@ namespace Kulmedia.WindowsMonitor
         private void Render()
         {
             status.Text = (history.Count == 0 ? "Waiting for first sample" : "●  " + latest.Time.ToString("HH:mm:ss") + "  ·  Local readings")
-                + (sharing.Enabled ? "  ·  AI sharing on" : "  ·  AI sharing off");
+                + (paused ? "  ·  Paused" : sharing.Enabled ? "  ·  AI sharing on" : "  ·  AI sharing off");
             Set("CPU", Percent(latest.Cpu), "Total logical processor activity");
             Set("Memory", Percent(latest.Ram), latest.Total > 0 ? Bytes(latest.Total - latest.Available) + " / " + Bytes(latest.Total) : "Physical memory unavailable");
             Set("Network", Speed(latest.Down), "Download  ·  Upload " + Speed(latest.Up));
@@ -229,8 +230,7 @@ namespace Kulmedia.WindowsMonitor
             Set("Storage", Speed(latest.DiskRead), "Read  ·  Write " + Speed(latest.DiskWrite));
             Set("Sensors", "On demand", "Open Sensors in the sidebar to read Windows hardware providers.");
             Set("App", "Monitor usage   " + Percent(latest.AppCpu) + " CPU  ·  " + Bytes((ulong)latest.AppMemory) + " working set  ·  5 s sampling", "");
-            foreach (var chart in charts)
-                chart.Value.Update(history, chart.Key == "CPU" ? (Func<Sample, double?>)(s => s.Cpu) : chart.Key == "Power" ? (Func<Sample, double?>)(s => s.Charge) : s => s.Ram);
+            foreach (var graph in charts.Concat(detailCharts)) graph.Update(history);
             foreach (var dial in dials) dial.Update(latest);
             UpdateTray();
             if (liveDetail != null) liveDetail.Text = Detail(detailName);
@@ -261,7 +261,11 @@ namespace Kulmedia.WindowsMonitor
             top.Children.Add(Label(metric, 34, Purple, true));
             DockPanel.SetDock(top, Dock.Top);
             surface.Children.Add(top);
-            surface.Children.Add(new ScrollViewer { Content = liveDetail, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            var details = new StackPanel();
+            AddMetricGraphs(details, metric, detailCharts, true);
+            details.Children.Add(liveDetail);
+            foreach (var graph in detailCharts) graph.Update(history);
+            surface.Children.Add(new ScrollViewer { Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             var card = new Border
             {
                 Child = surface, Background = Panel, BorderBrush = BorderColor, BorderThickness = new Thickness(1),
@@ -286,6 +290,7 @@ namespace Kulmedia.WindowsMonitor
             contentRoot.Children.Remove(detailOverlay);
             detailOverlay = null;
             liveDetail = null;
+            detailCharts.Clear();
             contentLayout.IsEnabled = true;
             if (previousFocus != null) Keyboard.Focus(previousFocus);
             previousFocus = null;
@@ -311,7 +316,7 @@ namespace Kulmedia.WindowsMonitor
                         "\n\nTotals cover matched active interfaces, including virtual adapters where visible. VPN traffic can be counted twice. SSID and signal strength are unavailable.";
                 case "Power": return latest.Battery + "\nCharge: " + Percent(latest.Charge) + "\n" + latest.Power + "\nCharger wattage and battery health are unavailable.";
                 case "Storage": return "Physical disk read: " + Speed(latest.DiskRead) + "\nPhysical disk write: " + Speed(latest.DiskWrite) + "\n\nOpen Inventories to refresh volume free space and program size estimates.";
-                default: return "Open Sensors in the sidebar to refresh Windows GPU-engine and firmware thermal-zone readings. Component temperatures and fan RPM depend on the hardware provider.";
+                default: return "CPU temperature requires a verified CPU package sensor. Windows thermal zones are firmware readings without a verified CPU mapping on this PC. Open Sensors to check the NVIDIA GPU and firmware providers separately.";
             }
         }
 
@@ -384,12 +389,61 @@ namespace Kulmedia.WindowsMonitor
         internal static string Number(double? value) { return value.HasValue ? value.Value.ToString("0.0") : "Unavailable"; }
         internal static string Percent(double? value) { return value.HasValue ? Number(value) + "%" : "Unavailable"; }
 
+        private static void AddMetricGraphs(StackPanel host, string metric, List<LiveGraph> graphs, bool expanded)
+        {
+            switch (metric)
+            {
+                case "CPU": AddGraph(host, graphs, "CPU load", Purple, sample => sample.Cpu, expanded); break;
+                case "Memory": AddGraph(host, graphs, "RAM in use", Cyan, sample => sample.Ram, expanded); break;
+                case "Power": AddGraph(host, graphs, "Battery charge", Purple, sample => sample.Charge, expanded); break;
+                case "Sensors":
+                    AddGraph(host, graphs, "CPU temperature", ColorOf("#FFB45F"), sample => null, expanded, 125, "°C");
+                    break;
+                case "Network":
+                    AddGraph(host, graphs, "Download", Cyan, sample => sample.Down, expanded, 0, "traffic rate");
+                    if (expanded) AddGraph(host, graphs, "Upload", Purple, sample => sample.Up, true, 0, "traffic rate");
+                    break;
+                case "Storage":
+                    AddGraph(host, graphs, "Disk read", Purple, sample => sample.DiskRead, expanded, 0, "transfer rate");
+                    if (expanded) AddGraph(host, graphs, "Disk write", Cyan, sample => sample.DiskWrite, true, 0, "transfer rate");
+                    break;
+            }
+        }
+
+        private static void AddGraph(StackPanel host, List<LiveGraph> graphs, string title, Brush accent,
+            Func<Sample, double?> select, bool expanded, double maximum = 100, string unit = "%")
+        {
+            var graph = new Chart(accent, maximum, unit) { Height = expanded ? 108 : 32,
+                ShowAxes = expanded, Margin = new Thickness(0, 3, 0, 7) };
+            AutomationProperties.SetName(graph, title + " graph");
+            if (expanded) host.Children.Add(Label(title + " · recent samples", 13, accent, true));
+            host.Children.Add(graph);
+            graphs.Add(new LiveGraph(graph, select));
+        }
+
+        private sealed class LiveGraph
+        {
+            private readonly Chart chart;
+            private readonly Func<Sample, double?> select;
+            internal LiveGraph(Chart chart, Func<Sample, double?> select) { this.chart = chart; this.select = select; }
+            internal void Update(List<Sample> samples) { chart.Update(samples, select); }
+        }
+
         private sealed class Chart : FrameworkElement
         {
             private readonly Brush accent;
             private double?[] points = new double?[0];
             private double[] positions = new double[0];
-            internal Chart(Brush accent) { this.accent = accent; }
+            private readonly double maximum;
+            private readonly string unit;
+            private DateTime from, until;
+            internal bool ShowAxes;
+            internal Chart(Brush accent, double maximum = 100, string unit = "%")
+            {
+                this.accent = accent;
+                this.maximum = maximum;
+                this.unit = unit;
+            }
             internal void Update(List<Sample> samples, Func<Sample, double?> selector)
             {
                 DateTime cutoff = samples.Count > 0 ? samples[samples.Count - 1].Time.AddMinutes(-10) : DateTime.MinValue;
@@ -400,6 +454,9 @@ namespace Kulmedia.WindowsMonitor
                     var end = visible[visible.Length - 1].Time;
                     double span = Math.Max(30, (end - visible[0].Time).TotalSeconds);
                     positions = visible.Select(s => 1 - (end - s.Time).TotalSeconds / span).ToArray();
+                    maximumGap = 12.0 / span;
+                    until = end;
+                    from = end.AddSeconds(-span);
                 }
                 InvalidateVisual();
             }
@@ -407,6 +464,8 @@ namespace Kulmedia.WindowsMonitor
             internal void UpdateRange(IEnumerable<Sample> samples, Func<Sample, double?> selector, DateTime utc, TimeSpan period)
             {
                 var end = utc.ToUniversalTime();
+                from = end - period;
+                until = end;
                 var visible = samples.ToArray();
                 points = visible.Select(selector).ToArray();
                 positions = visible.Select(row => Math.Max(0, Math.Min(1, 1 - (end - row.Time.ToUniversalTime()).TotalSeconds / period.TotalSeconds))).ToArray();
@@ -416,18 +475,63 @@ namespace Kulmedia.WindowsMonitor
 
             protected override void OnRender(DrawingContext dc)
             {
-                var pen = new Pen(accent, 1.5);
+                double width = ActualWidth - (ShowAxes ? 71 : 2), height = ActualHeight - (ShowAxes ? 24 : 5);
+                if (width < 15 || height < 10) return;
+                var pen = new Pen(accent, 1.7);
                 var guide = new Pen(BorderColor, 1);
-                for (int i = 1; i <= 3; i++)
-                    dc.DrawLine(guide, new Point(0, ActualHeight * i / 3), new Point(ActualWidth, ActualHeight * i / 3));
+                double scale = maximum > 0 ? maximum : Math.Max(1, points.Where(p => p.HasValue).Select(p => p.Value).DefaultIfEmpty().Max());
+                double top = 4;
+                for (int i = 0; i <= 2; i++)
+                {
+                    double y = top + height * i / 2;
+                    dc.DrawLine(guide, new Point(0, y), new Point(width, y));
+                    if (ShowAxes)
+                    {
+                        double mark = scale * (2 - i) / 2;
+                        Text(dc, maximum == 0 ? Speed(mark) : mark.ToString("0") + unit, width + 5, y - 6);
+                    }
+                }
+                if (ShowAxes && from != default(DateTime))
+                {
+                    bool days = until - from > TimeSpan.FromDays(1);
+                    string format = days ? "dd MMM" : "HH:mm";
+                    Text(dc, from.ToLocalTime().ToString(format), 0, top + height + 4);
+                    Text(dc, until.ToLocalTime().ToString(format), Math.Max(0, width - 46), top + height + 4);
+                }
+
+                var fill = new SolidColorBrush(((SolidColorBrush)accent).Color) { Opacity = .14 };
+                Point? previous = null;
                 for (int i = 0; i < points.Length; i++)
                 {
-                    if (!points[i].HasValue) continue;
-                    double x = ActualWidth * positions[i];
-                    var point = new Point(x, ActualHeight * (1 - points[i].Value / 100));
-                    if (i == 0 || !points[i - 1].HasValue || positions[i] - positions[i - 1] > maximumGap) dc.DrawEllipse(accent, null, point, 2, 2);
-                    else dc.DrawLine(pen, new Point(ActualWidth * positions[i - 1], ActualHeight * (1 - points[i - 1].Value / 100)), point);
+                    if (!points[i].HasValue) { previous = null; continue; }
+                    var point = new Point(width * positions[i], top + height * (1 - Math.Min(scale, points[i].Value) / scale));
+                    if (!previous.HasValue || positions[i] - positions[i - 1] > maximumGap)
+                        dc.DrawEllipse(accent, null, point, 2, 2);
+                    else
+                    {
+                        Point start = previous.Value;
+                        var area = new StreamGeometry();
+                        using (var path = area.Open())
+                        {
+                            path.BeginFigure(new Point(start.X, top + height), true, true);
+                            path.LineTo(start, true, false);
+                            path.LineTo(point, true, false);
+                            path.LineTo(new Point(point.X, top + height), true, false);
+                        }
+                        dc.DrawGeometry(fill, null, area);
+                        dc.DrawLine(pen, start, point);
+                    }
+                    previous = point;
                 }
+                if (ShowAxes && !previous.HasValue && !points.Any(point => point.HasValue))
+                    Text(dc, "No readings available", Math.Max(0, width / 2 - 52), height / 2 - 4);
+            }
+
+            private static void Text(DrawingContext dc, string content, double x, double y)
+            {
+                var text = new FormattedText(content, System.Globalization.CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10, Muted, 1);
+                dc.DrawText(text, new Point(x, y));
             }
         }
     }
