@@ -230,6 +230,7 @@ namespace Kulmedia.WindowsMonitor
             using (var input = new BufferedStream(Console.OpenStandardInput()))
             using (var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" })
             {
+                bool firstRecord = true;
                 while (true)
                 {
                     string line;
@@ -237,6 +238,8 @@ namespace Kulmedia.WindowsMonitor
                     catch (InvalidDataException) { return; }
                     catch (IOException) { return; }
                     if (line == null) return;
+                    if (firstRecord && line.Length > 0 && line[0] == '\uFEFF') line = line.Substring(1);
+                    firstRecord = false;
                     object id = null, result = null;
                     int error = 0;
                     try
