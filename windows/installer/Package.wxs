@@ -11,7 +11,10 @@
         <Directory Id="KulmediaProgramsDirectory" Name="Code by Kulmedia">
           <Directory Id="AppDirectory" Name="Kamals PC App">
             <Component Id="ApplicationFiles" Guid="{F5FFDE23-F7B2-4D05-85BF-049944CC08D5}">
-              <File Id="AppExecutable" Source="$(var.AppBuildDirectory)\KamalsPCApp.exe" />
+              <File Id="AppExecutable" Source="$(var.AppBuildDirectory)\KamalsPCApp.exe">
+                <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Kamals PC App"
+                          Advertise="no" WorkingDirectory="AppDirectory" />
+              </File>
               <File Id="AppLicense" Source="$(var.RepositoryDirectory)\LICENSE" Name="LICENSE.txt" />
               <RemoveFolder Id="RemoveAppDirectory" Directory="AppDirectory" On="uninstall" />
               <RemoveFolder Id="RemoveKulmediaProgramsDirectory" Directory="KulmediaProgramsDirectory" On="uninstall" />
@@ -24,18 +27,11 @@
       </Directory>
     </StandardDirectory>
 
-    <StandardDirectory Id="ProgramMenuFolder">
-      <Component Id="StartMenuEntry" Guid="{636BFE6D-06E7-4421-ABA0-40914105694A}">
-        <Shortcut Id="StartMenuShortcut" Name="Kamals PC App" Target="[#AppExecutable]"
-                  WorkingDirectory="AppDirectory" />
-        <RegistryValue Root="HKCU" Key="Software\Code by Kulmedia\Kamals PC App" Name="StartMenuEntry"
-                       Type="integer" Value="1" KeyPath="yes" />
-      </Component>
-    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
 
     <Feature Id="Complete" Title="Kamals PC App">
       <ComponentRef Id="ApplicationFiles" />
-      <ComponentRef Id="StartMenuEntry" />
     </Feature>
   </Package>
 </Wix>
