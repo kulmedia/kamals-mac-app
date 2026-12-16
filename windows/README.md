@@ -53,3 +53,7 @@ The stdio process reads approved cached data from a short-lived local snapshot w
 ## Installation plan
 
 Use the x64 executable as a local developer build. No installer or elevated component is needed for this test. Before distribution, validate a signed portable ZIP and a per-user installer on a clean Windows 11 x64 standard-user account. Test install, launch, upgrade, rollback and uninstall, with no automatic startup, elevated service or driver. Verify stdio executable discovery after install and upgrade. Publish SHA-256 checksums and Windows-specific release assets only after validation. Evaluate ARM64 separately. See [VALIDATION.md](VALIDATION.md) for the validation method and provider research.
+
+On **Health**, use **Read battery power, runtime and cycles** for a one-off Windows battery report. It can show remaining energy, battery charging or discharging watts, and a Windows runtime estimate. Driver support varies and charger wattage remains unavailable.
+
+For a repeatable portable package, run `./package.ps1` after building and testing. It includes the executable, licence, quick-start instructions and a SHA-256 manifest, then checks the archived executable before replacing the output. An installer and signing are separate release steps.
