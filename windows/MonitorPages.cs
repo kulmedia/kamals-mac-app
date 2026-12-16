@@ -21,12 +21,11 @@ namespace Kulmedia.WindowsMonitor
         private readonly ThresholdAlert cpuAlert = new ThresholdAlert(), ramAlert = new ThresholdAlert(),
             batteryAlert = new ThresholdAlert();
         private TextBlock pageReading, alertLog;
-        private Chart historyReadings;
+        private Chart historyReadings, memoryHistoryGraph, thermalHistoryGraph, batteryHistoryGraph;
         private TextBlock historyStatus;
         private bool keepHistory, historyLoaded, loadingHistory, savingHistory;
         private string historyError;
         private TimeSpan historyPeriod = TimeSpan.FromHours(1);
-        private string historyMetric = "CPU";
         private List<Sample> storedHistory = new List<Sample>();
         private readonly LocalHistory historyFile = new LocalHistory(LocalHistory.DefaultFile());
         private StackPanel overviewActions;
@@ -35,7 +34,7 @@ namespace Kulmedia.WindowsMonitor
 
         private static string[] NavigationRows()
         {
-            return new[] { "MONITOR", "Dashboard", "Cockpit", "Activity", "Memory", "History", "Alerts",
+            return new[] { "MONITOR", "Overview", "Activity", "Memory", "History", "Alerts",
                 "PC CARE", "Sensors", "Storage", "Network", "Devices", "Programs", "Printers", "Antivirus", "Health", "Maintenance",
                 "PROJECT", "AI connection", "Diagnostics", "Settings", "Updates", "About" };
         }
@@ -210,16 +209,13 @@ namespace Kulmedia.WindowsMonitor
                 button.Click += delegate { historyPeriod = TimeSpan.FromHours(range.Item2); RenderHistory(); };
                 options.Children.Add(button);
             }
-            var metric = new ComboBox { ItemsSource = new[] { "CPU", "Memory", "Battery" }, SelectedItem = historyMetric,
-                MinWidth = 105, Margin = new Thickness(4, 0, 0, 5) };
-            System.Windows.Automation.AutomationProperties.SetName(metric, "Chart metric");
-            metric.SelectionChanged += delegate { historyMetric = (string)metric.SelectedItem; RenderHistory(); };
-            options.Children.Add(metric);
             page.Children.Add(options);
             historyStatus = Label("", 14, Muted);
             page.Children.Add(historyStatus);
-            historyReadings = new Chart(Purple) { Height = 176, Margin = new Thickness(0, 14, 0, 14) };
-            page.Children.Add(historyReadings);
+            historyReadings = HistoryCard("CPU load", Purple);
+            thermalHistoryGraph = HistoryCard("CPU temperature", ColorOf("#FFB45F"), 125, "°C");
+            memoryHistoryGraph = HistoryCard("RAM in use", Cyan);
+            batteryHistoryGraph = HistoryCard("Battery charge", Purple);
             page.Children.Add(PageButton("Export selected range as CSV", delegate
             {
                 var now = DateTime.UtcNow;
@@ -231,6 +227,19 @@ namespace Kulmedia.WindowsMonitor
             }));
             RenderHistory();
             if (!historyLoaded && !loadingHistory) LoadHistory();
+        }
+
+        private Chart HistoryCard(string title, System.Windows.Media.Brush accent, double maximum = 100, string unit = "%")
+        {
+            var chart = new Chart(accent, maximum, unit) { ShowAxes = true, Height = 132,
+                Margin = new Thickness(0, 8, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(chart, title + " history graph");
+            var body = new StackPanel();
+            body.Children.Add(Label(title, 14, accent, true));
+            body.Children.Add(chart);
+            page.Children.Add(new Border { Background = Panel, BorderBrush = BorderColor, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12), Padding = new Thickness(14), Margin = new Thickness(0, 10, 0, 0), Child = body });
+            return chart;
         }
 
         private IEnumerable<Sample> HistoryRows(DateTime now)
@@ -245,10 +254,12 @@ namespace Kulmedia.WindowsMonitor
             var now = DateTime.UtcNow;
             var rows = HistoryRows(now).ToList();
             var buckets = LocalHistory.Buckets(rows, now, historyPeriod);
-            Func<Sample, double?> selector = row => historyMetric == "Memory" ? row.Ram :
-                historyMetric == "Battery" ? row.Charge : row.Cpu;
-            historyReadings.UpdateRange(buckets, selector, now, historyPeriod);
-            historyStatus.Text = historyMetric + " · " +
+            var plotted = buckets.ToArray();
+            historyReadings.UpdateRange(plotted, row => row.Cpu, now, historyPeriod);
+            thermalHistoryGraph.UpdateRange(plotted, row => null, now, historyPeriod);
+            memoryHistoryGraph.UpdateRange(plotted, row => row.Ram, now, historyPeriod);
+            batteryHistoryGraph.UpdateRange(plotted, row => row.Charge, now, historyPeriod);
+            historyStatus.Text = 
                 (historyPeriod.TotalHours == 1 ? "1 hour" : historyPeriod.TotalHours == 24 ? "24 hours" : historyPeriod.Days + " days") +
                 " · " + rows.Count + " minute samples · " +
                 (loadingHistory ? "Loading local history…" : historyError ?? (keepHistory ? "Saving local history" : "Local saving off"));
