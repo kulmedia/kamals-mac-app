@@ -16,6 +16,10 @@ Read the [v0.5 feature and privacy guide](docs/V0_5_RELEASE_GUIDE.md) for exact 
 
 [Watch the 60-second desktop explainer](https://kulmedia.com/kamals-mac-app/#explainer) — 1080p widescreen, simulated readings and staged interactions.
 
+## Shared feature reference
+
+Use the [Intel v0.5 baseline and cross-platform checklist](docs/CROSS_PLATFORM_FEATURE_BASELINE.md), [editable comparison CSV](docs/Platform-coverage.csv) and [requirement registry](docs/Feature-baseline-v0.5.json) for Apple silicon and Windows 11 work. Preserve feature IDs, record evidence and report gaps when a comparison is requested.
+
 ## Two dashboard views
 
 Switch between **Dashboard**, with equal-height metric cards, and **Cockpit**, with a performance-car-inspired instrument cluster. Both show the same real readings. Click a card or its expand button for a live detail view; click outside, press Escape or choose Close to return. Dark graphite surfaces, restrained shadows, inset corners, neon purple/cyan highlights and bold readings carry through every page.

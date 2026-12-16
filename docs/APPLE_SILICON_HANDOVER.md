@@ -1,5 +1,7 @@
 # Prepare the other Mac for Apple silicon development
 
+Shared comparison reference: [Intel v0.5 feature baseline](CROSS_PLATFORM_FEATURE_BASELINE.md). Update the Apple silicon evidence fields in [Platform-coverage.csv](Platform-coverage.csv), preserving the Intel baseline and Windows fields. Every shipped feature needs implementation or an explicit supported/unsupported/not-applicable disposition with evidence.
+
 Current target: keep the Intel release available, then validate a native Apple silicon edition on real hardware. Do not use the Intel SMC key map as proof of Apple silicon temperature/fan coverage.
 
 1. On the Apple silicon Mac, install Apple's Command Line Tools/Xcode with a Swift 6 toolchain. Clone this GitHub repository in a local coding environment. Work on a separate apple-silicon branch to avoid disturbing the Intel release.
