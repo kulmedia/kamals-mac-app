@@ -4,12 +4,10 @@ using System.Diagnostics;
 using System.IO;
 using Microsoft.Win32;
 using System.Drawing.Printing;
-using System.IO.Pipes;
 using System.Linq;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
-using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,20 +19,21 @@ namespace Kulmedia.WindowsMonitor
     {
         internal static readonly string[] Categories = { "cpu", "memory", "network", "power", "hardware", "processes" };
         private static readonly SecurityIdentifier User = WindowsIdentity.GetCurrent().User;
-        private static readonly string PipeName = "Kulmedia.KamalsPCApp." + User.Value;
+        private static readonly string DataDirectory = Path.Combine(
+            Environment.GetEnvironmentVariable("KULMEDIA_PC_APP_DATA") ??
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "KamalsPCApp-Sharing");
+        private static readonly string Snapshot = Path.Combine(DataDirectory, "snapshot.json");
         private const int MaxMessage = 65536;
         private readonly HashSet<string> scopes = new HashSet<string>();
         private readonly object stateLock = new object();
-        private NamedPipeServerStream pipe;
-        private Thread worker;
-        private bool enabled, names, disposed;
+        private bool enabled, names;
         private Sample last;
-        private long lastPublished;
         internal bool Enabled { get { return enabled; } }
 
         internal void Update(Sample sample)
         {
-            lock (stateLock) { last = sample; lastPublished = Stopwatch.GetTimestamp(); }
+            lock (stateLock) { last = sample; RefreshSnapshot(); }
         }
 
         internal static Dictionary<string, object> Project(Sample sample, IEnumerable<string> selected, bool names)
@@ -69,65 +68,65 @@ namespace Kulmedia.WindowsMonitor
 
         internal static bool Fresh(long published, long now)
         {
-            return published > 0 && now >= published && (now - published) / (double)Stopwatch.Frequency <= 20;
+            return published > 0 && now >= published && (now - published) / (double)TimeSpan.TicksPerSecond <= 20;
         }
 
-        private string Reply(string request)
+        private static DirectorySecurity PrivateDirectory()
         {
-            lock (stateLock)
+            var acl = new DirectorySecurity();
+            acl.SetOwner(User);
+            acl.SetAccessRuleProtection(true, false);
+            acl.AddAccessRule(new FileSystemAccessRule(User, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None,
+                AccessControlType.Allow));
+            return acl;
+        }
+
+        private static bool Trusted(FileSystemInfo item, FileSystemSecurity acl)
+        {
+            if ((item.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                !User.Equals(acl.GetOwner(typeof(SecurityIdentifier)))) return false;
+            var rules = acl.GetAccessRules(true, true, typeof(SecurityIdentifier));
+            return rules.Cast<FileSystemAccessRule>().All(rule => rule.AccessControlType == AccessControlType.Deny ||
+                User.Equals(rule.IdentityReference));
+        }
+
+        private static bool DirectoryIsPrivate()
+        {
+            var folder = new DirectoryInfo(DataDirectory);
+            return folder.Exists && Trusted(folder, folder.GetAccessControl());
+        }
+
+        private bool RefreshSnapshot()
+        {
+            try
             {
-                var active = enabled && scopes.Count > 0 && last != null && Fresh(lastPublished, Stopwatch.GetTimestamp());
-                if (request == "sharing_status")
-                    return Json().Serialize(new { sharing_enabled = enabled, snapshot_available = active,
-                        granted_categories = enabled ? scopes.OrderBy(s => s).ToArray() : new string[0],
-                        process_names_shared = active && names && scopes.Contains("processes") });
-                if (request == "read_snapshot" && active)
-                    return Json().Serialize(new { sampled_at = last.Time.ToUniversalTime().ToString("o"), simulated = false,
-                        data = Project(last, scopes, names) });
-                return "{\"snapshot_available\":false}";
-            }
-        }
-
-        private void StartPipe()
-        {
-            if (worker != null) return;
-            var security = new PipeSecurity();
-            security.SetAccessRuleProtection(true, false);
-            security.AddAccessRule(new PipeAccessRule(User, PipeAccessRights.FullControl, AccessControlType.Allow));
-            security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier("S-1-5-2"),
-                PipeAccessRights.ReadWrite, AccessControlType.Deny));
-            var server = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous, 4096, 4096, security);
-            pipe = server;
-            worker = new Thread(() => Serve(server)) { IsBackground = true };
-            worker.Start();
-        }
-
-        private void Serve(NamedPipeServerStream server)
-        {
-            while (true)
-            {
-                lock (stateLock) { if (disposed) return; }
+                if (!enabled || scopes.Count == 0 || last == null ||
+                    (DateTime.Now - last.Time).Duration() > TimeSpan.FromSeconds(15))
+                {
+                    if (DirectoryIsPrivate() && File.Exists(Snapshot)) File.Delete(Snapshot);
+                    return true;
+                }
+                Directory.CreateDirectory(DataDirectory, PrivateDirectory());
+                if (!DirectoryIsPrivate()) return false;
+                var payload = Json().Serialize(new { sampled_at = last.Time.ToUniversalTime().ToString("o"),
+                    sampled_at_ticks = last.Time.ToUniversalTime().Ticks, simulated = false,
+                    granted_categories = scopes.OrderBy(key => key).ToArray(),
+                    process_names_shared = names && scopes.Contains("processes"),
+                    data = Project(last, scopes, names) });
+                var temp = Path.Combine(DataDirectory, Guid.NewGuid().ToString("N") + ".tmp");
                 try
                 {
-                    server.WaitForConnection();
-                    var request = new byte[1];
-                    var read = server.ReadAsync(request, 0, 1);
-                    if (!read.Wait(500) || read.Result != 1) continue;
-                    string tool = request[0] == 1 ? "sharing_status" : request[0] == 2 ? "read_snapshot" : "";
-                    byte[] bytes = Encoding.UTF8.GetBytes(Reply(tool) + "\n");
-                    server.Write(bytes, 0, bytes.Length);
+                    File.WriteAllText(temp, payload, new UTF8Encoding(false));
+                    if (File.Exists(Snapshot)) File.Replace(temp, Snapshot, null);
+                    else File.Move(temp, Snapshot);
                 }
-                catch (IOException) { }
-                catch (AggregateException) { }
-                catch (ObjectDisposedException) { return; }
-                finally
-                {
-                    try { if (server.IsConnected) server.Disconnect(); }
-                    catch (IOException) { }
-                    catch (ObjectDisposedException) { }
-                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+                return true;
             }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (System.Security.SecurityException) { return false; }
         }
 
         internal void Build(StackPanel page)
@@ -141,14 +140,27 @@ namespace Kulmedia.WindowsMonitor
             {
                 try
                 {
-                    StartPipe();
-                    lock (stateLock) enabled = true;
-                    feedback.Text = "Sharing permission on. Only freshly sampled, selected categories are available.";
+                    Directory.CreateDirectory(DataDirectory, PrivateDirectory());
+                    if (!DirectoryIsPrivate()) throw new UnauthorizedAccessException();
+                    lock (stateLock)
+                    {
+                        enabled = true;
+                        if (!RefreshSnapshot()) throw new IOException();
+                    }
+                    feedback.Text = "Sharing permission on. Only fresh selected readings are available.";
                 }
-                catch (IOException) { allow.IsChecked = false; feedback.Text = "Local connection unavailable."; }
-                catch (UnauthorizedAccessException) { allow.IsChecked = false; feedback.Text = "Local connection access denied."; }
+                catch (IOException) { allow.IsChecked = false; feedback.Text = "Local snapshot unavailable."; }
+                catch (UnauthorizedAccessException) { allow.IsChecked = false; feedback.Text = "Local snapshot access denied."; }
+                catch (System.Security.SecurityException) { allow.IsChecked = false; feedback.Text = "Local snapshot access denied."; }
             };
-            allow.Unchecked += delegate { lock (stateLock) enabled = false; feedback.Text = "Sharing off."; };
+            allow.Unchecked += delegate
+            {
+                lock (stateLock)
+                {
+                    enabled = false;
+                    feedback.Text = RefreshSnapshot() ? "Sharing off." : "Sharing off. Last snapshot expires within 20 seconds.";
+                }
+            };
             page.Children.Add(allow);
             var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 8) };
             var all = MonitorWindow.ActionButton("Select all");
@@ -161,14 +173,14 @@ namespace Kulmedia.WindowsMonitor
             {
                 string key = category;
                 var toggle = Toggle(char.ToUpperInvariant(key[0]) + key.Substring(1), scopes.Contains(key));
-                toggle.Checked += delegate { lock (stateLock) scopes.Add(key); };
-                toggle.Unchecked += delegate { lock (stateLock) scopes.Remove(key); };
+                toggle.Checked += delegate { lock (stateLock) { scopes.Add(key); RefreshSnapshot(); } };
+                toggle.Unchecked += delegate { lock (stateLock) { scopes.Remove(key); RefreshSnapshot(); } };
                 toggles.Add(toggle);
                 page.Children.Add(toggle);
             }
             var processNames = Toggle("Also share process names", names);
-            processNames.Checked += delegate { lock (stateLock) names = true; };
-            processNames.Unchecked += delegate { lock (stateLock) names = false; };
+            processNames.Checked += delegate { lock (stateLock) { names = true; RefreshSnapshot(); } };
+            processNames.Unchecked += delegate { lock (stateLock) { names = false; RefreshSnapshot(); } };
             page.Children.Add(processNames);
             all.Click += delegate { lock (stateLock) { processNames.IsChecked = false; foreach (var t in toggles) t.IsChecked = true; } };
             none.Click += delegate { lock (stateLock) { processNames.IsChecked = false; foreach (var t in toggles) t.IsChecked = false; } };
@@ -255,7 +267,7 @@ namespace Kulmedia.WindowsMonitor
                                     var fields = arguments as Dictionary<string, object>;
                                     if ((name != "sharing_status" && name != "read_snapshot") ||
                                         (arguments != null && (fields == null || fields.Count != 0))) { error = -32602; break; }
-                                    string response = ReadPipe(name);
+                                    string response = ReadSnapshot(name);
                                     result = new { content = new[] { new { type = "text", text = response } } };
                                     break;
                                 default: error = -32601; break;
@@ -283,36 +295,49 @@ namespace Kulmedia.WindowsMonitor
                 annotations = new { readOnlyHint = true, destructiveHint = false, openWorldHint = false } };
         }
 
-        private static string ReadPipe(string name)
+        private static string ReadSnapshot(string name)
         {
+            var status = name == "sharing_status";
             try
             {
-                using (var client = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous,
-                    TokenImpersonationLevel.Identification))
+                if (DirectoryIsPrivate())
                 {
-                    client.Connect(150);
-                    client.WriteByte(name == "sharing_status" ? (byte)1 : (byte)2);
-                    var response = TaskRead(client);
-                    if (response != null) return response;
+                    var file = new FileInfo(Snapshot);
+                    if (file.Exists && Trusted(file, file.GetAccessControl()))
+                    {
+                        using (var input = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                        {
+                            if (input.Length <= MaxMessage)
+                            {
+                                var json = Json();
+                                var payload = json.Deserialize<Dictionary<string, object>>(ReadLine(input));
+                                long now = DateTime.UtcNow.Ticks;
+                                long sampled = Convert.ToInt64(Get(payload, "sampled_at_ticks"));
+                                if (Fresh(sampled, now))
+                                {
+                                    return status ? json.Serialize(new { sharing_enabled = true, snapshot_available = true,
+                                        granted_categories = payload["granted_categories"],
+                                        process_names_shared = payload["process_names_shared"] })
+                                        : json.Serialize(payload);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             catch (IOException) { }
-            catch (TimeoutException) { }
             catch (UnauthorizedAccessException) { }
-            return name == "sharing_status" ? "{\"sharing_enabled\":false,\"snapshot_available\":false}" : "{\"snapshot_available\":false}";
-        }
-
-        private static string TaskRead(Stream stream)
-        {
-            var read = System.Threading.Tasks.Task.Run(() => ReadLine(stream));
-            try { return read.Wait(600) ? read.Result : null; }
-            catch (AggregateException) { return null; }
+            catch (System.Security.SecurityException) { }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            catch (FormatException) { }
+            catch (OverflowException) { }
+            return status ? "{\"sharing_enabled\":false,\"snapshot_available\":false}" : "{\"snapshot_available\":false}";
         }
 
         public void Dispose()
         {
-            lock (stateLock) { enabled = false; disposed = true; last = null; }
-            if (pipe != null) pipe.Dispose();
+            lock (stateLock) { enabled = false; last = null; RefreshSnapshot(); }
         }
     }
 
