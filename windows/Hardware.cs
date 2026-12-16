@@ -186,10 +186,51 @@ namespace Kulmedia.WindowsMonitor
                 });
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SystemBatteryState
+        {
+            public byte AcOnline, Present, Charging, Discharging, Spare0, Spare1, Spare2, Tag;
+            public uint Maximum, Remaining;
+            public int Rate;
+            public uint EstimatedTime, DefaultAlert1, DefaultAlert2;
+        }
+
+        [DllImport("powrprof.dll")]
+        private static extern uint CallNtPowerInformation(int level, IntPtr input, uint inputLength,
+            out SystemBatteryState output, uint outputLength);
+
         internal static string Power()
         {
-            return Query(@"root\wmi", "SELECT CycleCount FROM BatteryCycleCount", 8,
-                row => "Battery cycles: " + Text(row, "CycleCount"));
+            const int systemBatteryStateLevel = 5;
+            SystemBatteryState state;
+            var status = CallNtPowerInformation(systemBatteryStateLevel, IntPtr.Zero, 0, out state,
+                (uint)Marshal.SizeOf(typeof(SystemBatteryState)));
+            if (status == 0 && state.Present == 0) return "Windows reports no system battery.";
+            string details = "Battery energy and power readings unavailable from Windows.";
+            if (status == 0)
+            {
+                var watts = BatteryWatts(state.Rate, state.Charging != 0, state.Discharging != 0);
+                var runtime = state.Discharging != 0 && state.EstimatedTime > 0 && state.EstimatedTime <= 7 * 24 * 3600
+                    ? TimeSpan.FromSeconds(state.EstimatedTime) : (TimeSpan?)null;
+                details = "Estimated energy remaining: " +
+                    (state.Maximum > 0 && state.Maximum != uint.MaxValue && state.Remaining != uint.MaxValue
+                        ? (state.Remaining / 1000.0).ToString("0.0") + " Wh" : "Unavailable") +
+                    "\nBattery power: " + (watts.HasValue ? Math.Abs(watts.Value).ToString("0.0") +
+                        (watts.Value < 0 ? " W discharging" : " W charging") : "Unavailable") +
+                    "\nWindows runtime estimate: " + (runtime.HasValue ? (int)runtime.Value.TotalHours +
+                        " h " + runtime.Value.Minutes + " min" : "Unavailable");
+            }
+            return details + "\n\nBattery cycle count\n" +
+                Query(@"root\wmi", "SELECT CycleCount FROM BatteryCycleCount", 8,
+                    row => "Battery cycles: " + Text(row, "CycleCount")) +
+                "\n\nBattery power comes from the battery report. It does not give the charger rating or wall power.";
+        }
+
+        internal static double? BatteryWatts(int milliWatts, bool charging, bool discharging)
+        {
+            if (charging == discharging || milliWatts == -1 || milliWatts == int.MinValue) return null;
+            if ((charging && milliWatts <= 0) || (discharging && milliWatts >= 0)) return null;
+            return milliWatts / 1000.0;
         }
 
         internal static string Sensors()
