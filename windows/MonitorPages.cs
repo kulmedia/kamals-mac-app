@@ -336,7 +336,7 @@ namespace Kulmedia.WindowsMonitor
                                 total += count;
                             }
                         }
-                        catch (ObjectDisposedException) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
+                        catch (ObjectDisposedException) { token.ThrowIfCancellationRequested(); throw; }
                         token.ThrowIfCancellationRequested();
                         if (total != maximum) throw new IOException("Incomplete test response.");
                         return total * 8.0 / time.Elapsed.TotalSeconds / 1000000;
