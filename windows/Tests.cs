@@ -67,6 +67,18 @@ namespace Kulmedia.WindowsMonitor
             Check(ConnectionCheck.Median(new[] { 30.0, 12.0, 22.0 }) == 22, "Network latency median");
             Check(ConnectionCheck.Bandwidth(1000000, 2) == 4 && ConnectionCheck.Bandwidth(1000000, 0) == null,
                 "Network rate conversion");
+            Check(ConnectionCheck.ExplainFailure(new System.Net.Http.HttpRequestException("nested",
+                new System.Net.WebException("internal", System.Net.WebExceptionStatus.NameResolutionFailure)))
+                .Contains("could not resolve"), "Connection check explains DNS failure");
+            Check(ConnectionCheck.ExplainFailure(new System.Net.WebException("internal",
+                System.Net.WebExceptionStatus.SecureChannelFailure)).Contains("TLS"), "Connection check explains TLS failure");
+            using (var fixture = new ConnectionFixture { Reject = true })
+            using (var client = new System.Net.Http.HttpClient(fixture))
+            {
+                var failure = ConnectionCheck.Measure(client, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                Check(failure.SuccessfulLatencyRequests == 0 && failure.Failures.Count == 1 &&
+                    failure.Format().Contains("HTTP 403") && fixture.Uploaded == 0, "Server rejection is shown without transfer");
+            }
             using (var fixture = new ConnectionFixture())
             using (var client = new System.Net.Http.HttpClient(fixture))
             {
@@ -185,10 +197,12 @@ namespace Kulmedia.WindowsMonitor
         private sealed class ConnectionFixture : System.Net.Http.HttpMessageHandler
         {
             internal int Uploaded;
+            internal bool Reject;
             protected override async System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(
                 System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
+                if (Reject) return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Forbidden);
                 var response = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK);
                 int expected = int.Parse(request.RequestUri.Query.Substring("?bytes=".Length));
                 if (request.Method == System.Net.Http.HttpMethod.Post)
