@@ -117,6 +117,11 @@ namespace Kulmedia.WindowsMonitor
             Check(tray.IsChecked == false && !backgroundOption.IsEnabled, "Tray stays off at launch");
             tray.IsChecked = true;
             Check(backgroundOption.IsEnabled, "Background option depends on tray icon");
+            backgroundOption.IsChecked = true;
+            window.Close();
+            Check(!window.IsVisible && app.Windows.Count == 1, "Close to tray keeps app window available");
+            window.Show();
+            Check(window.IsVisible, "Restore app from tray state");
             tray.IsChecked = false;
             navigation.SelectedItem = "AI connection";
             Pump(250);
