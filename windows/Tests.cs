@@ -28,6 +28,18 @@ namespace Kulmedia.WindowsMonitor
             Check(Collector.CpuPercent(25, 100) == 75, "CPU delta");
             Check(Collector.CpuPercent(0, 0) == null && Collector.CpuPercent(102, 101) == null, "Invalid CPU delta");
             Check(Collector.Rate(100, 140, 2) == 20 && Collector.Rate(100, 99, 2) == null, "Network reset");
+            Check(Math.Abs(Hardware.AcpiCelsius(3000).Value - 26.85) < 0.001 &&
+                Hardware.AcpiCelsius(0) == null, "ACPI units and invalid sentinel");
+            var alert = new ThresholdAlert();
+            var observed = DateTime.UtcNow;
+            Check(!alert.Observe(observed, 92, 90, false) &&
+                !alert.Observe(observed.AddSeconds(5), 94, 90, false) &&
+                alert.Observe(observed.AddSeconds(10), 95, 90, false) &&
+                !alert.Observe(observed.AddSeconds(15), 97, 90, false), "Alert threshold and cooldown");
+            alert = new ThresholdAlert();
+            Check(!alert.Observe(observed, 92, 90, false) &&
+                !alert.Observe(observed.AddSeconds(25), 94, 90, false) &&
+                !alert.Observe(observed.AddSeconds(30), 95, 90, false), "Stale observations break alert streak");
             using (var collector = new Collector())
             {
                 var first = collector.Collect();
@@ -39,6 +51,8 @@ namespace Kulmedia.WindowsMonitor
                     "; disk counter " + second.DiskRead.HasValue + "; paging counter " + second.PagesIn.HasValue +
                     "; network counter " + second.Down.HasValue + "; Wi-Fi link " + second.WifiLink.HasValue);
             }
+            Console.WriteLine("Sensors provider check: " + Hardware.Sensors().Replace("\n", " | "));
+            Console.WriteLine("Antivirus provider check: " + Hardware.Antivirus());
             var sample = new Sample { Cpu = 37, Charge = 89 };
             sample.Processes.Add(new ProcessRow { Name = "fixture-sensitive", Cpu = 12, Memory = 13 });
             var json = new JavaScriptSerializer();
