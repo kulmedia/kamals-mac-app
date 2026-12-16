@@ -13,12 +13,61 @@ namespace Kulmedia.WindowsMonitor
         private bool continueInTray, exitRequested;
         private CheckBox pauseOption;
 
-        private Button OverviewButton(string name, ListBox navigation)
+        private void CreateToolbar()
+        {
+            var segments = new StackPanel { Orientation = Orientation.Horizontal };
+            dashboardSegment = OverviewButton("Dashboard", false);
+            cockpitSegment = OverviewButton("Cockpit", true);
+            segments.Children.Add(dashboardSegment);
+            segments.Children.Add(cockpitSegment);
+            layoutSwitch = new Border { Child = segments, BorderBrush = ColorOf("#5B467E"), BorderThickness = new Thickness(1),
+                Background = Canvas, CornerRadius = new CornerRadius(10), Padding = new Thickness(2) };
+            System.Windows.Automation.AutomationProperties.SetName(layoutSwitch, "Overview layout switch");
+            overviewActions.Children.Add(layoutSwitch);
+            pauseControl = ActionButton("Ⅱ  Pause");
+            pauseControl.Click += async delegate { await SetPaused(!paused); };
+            refreshControl = ActionButton("↻");
+            refreshControl.ToolTip = "Refresh live readings";
+            System.Windows.Automation.AutomationProperties.SetName(refreshControl, "Refresh live readings");
+            refreshControl.Click += async delegate { await Refresh(true); };
+            foreach (var button in new[] { pauseControl, refreshControl })
+            {
+                button.Foreground = Cyan;
+                button.BorderBrush = ColorOf("#399096");
+                button.Background = ColorOf("#173039");
+                button.FontSize = 13;
+                button.Padding = new Thickness(8, 5, 8, 5);
+                button.Margin = new Thickness(5, 2, 0, 2);
+                overviewActions.Children.Add(button);
+            }
+        }
+
+        private void UpdateToolbar()
+        {
+            layoutSwitch.Visibility = view == "Overview" ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var button in new[] { dashboardSegment, cockpitSegment })
+            {
+                bool selected = object.Equals(button.Tag, cockpit);
+                button.Background = selected ? ColorOf("#3A2855") : Canvas;
+                button.BorderBrush = selected ? ColorOf("#9B73D4") : Canvas;
+                button.Foreground = selected ? Purple : Muted;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
+            }
+            pauseControl.Content = paused ? "▶  Resume" : "Ⅱ  Pause";
+            pauseControl.ToolTip = paused ? "Resume automatic sampling" : "Pause automatic sampling";
+            System.Windows.Automation.AutomationProperties.SetName(pauseControl, paused ? "Resume sampling" : "Pause sampling");
+            refreshControl.IsEnabled = !busy;
+        }
+
+        private Button OverviewButton(string name, bool useCockpit)
         {
             var button = ActionButton(name);
-            button.Margin = new Thickness(6, 0, 0, 0);
+            button.Margin = new Thickness(1, 0, 1, 0);
+            button.Padding = new Thickness(8, 5, 8, 5);
+            button.FontSize = 12;
             button.VerticalAlignment = VerticalAlignment.Center;
-            button.Click += delegate { navigation.SelectedItem = name; };
+            button.Tag = useCockpit;
+            button.Click += delegate { cockpit = useCockpit; BuildPage(); };
             return button;
         }
 
@@ -69,6 +118,7 @@ namespace Kulmedia.WindowsMonitor
                 status.Text = "Sampling paused";
             }
             UpdateTray();
+            UpdateToolbar();
             if (!value) await Refresh();
         }
 
