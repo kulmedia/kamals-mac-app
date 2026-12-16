@@ -14,6 +14,8 @@ Read the [v0.5 feature and privacy guide](docs/V0_5_RELEASE_GUIDE.md) for exact 
 
 [Download v0.5 Intel installer](https://kulmedia.com/kamals-mac-app/downloads/Kamals-Mac-App-v0.5-Intel.pkg) · [ZIP alternative](https://kulmedia.com/kamals-mac-app/downloads/Kamals-Mac-App-v0.5-Intel.zip) · [30-page lookbook and installation manual](https://kulmedia.com/kamals-mac-app/downloads/Kamals-Mac-App-Lookbook.pdf)
 
+[Watch the 60-second desktop explainer](https://kulmedia.com/kamals-mac-app/#explainer) — 1080p widescreen, simulated readings and staged interactions.
+
 ## Two dashboard views
 
 Switch between **Dashboard**, with equal-height metric cards, and **Cockpit**, with a performance-car-inspired instrument cluster. Both show the same real readings. Click a card or its expand button for a live detail view; click outside, press Escape or choose Close to return. Dark graphite surfaces, restrained shadows, inset corners, neon purple/cyan highlights and bold readings carry through every page.

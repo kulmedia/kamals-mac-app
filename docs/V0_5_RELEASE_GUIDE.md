@@ -30,6 +30,6 @@ Code by Kulmedia. Native macOS 14+. The descriptions and lookbook are refreshed 
 
 Core tests use synthetic speed output, timeout/cancellation fixtures, temporary SQLite databases and cache-path validation. They never run real cache cleanup, a live internet speed test or a stress workload. Native UI, resource use and hardware coverage need checks on each supported machine. A functioning parser is not proof of a real connection's speed or an AI diagnosis.
 
-The v0.5 lookbook includes current History, Alerts, Settings, dashboard and Wi-Fi captures. Other feature captures are labelled v0.3 archive. The staged reel remains a dated simulated demo. This guide gives the exact v0.5 limits; examples and captures are not benchmarks.
+The v0.5 lookbook includes current History, Alerts, Settings, dashboard and Wi-Fi captures. Other feature captures are labelled v0.3 archive. The earlier portrait reel remains an archived simulated demo. The website now uses a new v0.5 widescreen desktop explainer, also with clearly labelled simulated figures and staged interactions. This guide gives the exact v0.5 limits; examples and captures are not benchmarks.
 
 Sources: [Apple Network Responsiveness](https://support.apple.com/en-us/101942), local `man networkQuality`, [Apple Disk Utility](https://support.apple.com/guide/disk-utility/repair-a-storage-device-dskutl1040/mac), [MCP transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
