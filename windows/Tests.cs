@@ -99,6 +99,11 @@ namespace Kulmedia.WindowsMonitor
                     "; network counter " + second.Down.HasValue + "; Wi-Fi link " + second.WifiLink.HasValue);
             }
             Console.WriteLine("Sensors provider check: " + Hardware.Sensors().Replace("\n", " | "));
+            Check(Hardware.BatteryWatts(-12000, false, true) == -12 &&
+                Hardware.BatteryWatts(8000, true, false) == 8 &&
+                Hardware.BatteryWatts(-1, false, true) == null &&
+                Hardware.BatteryWatts(12000, true, true) == null, "Battery power direction and missing readings");
+            Console.WriteLine("Battery provider check: " + Hardware.Power().Replace("\n", " | "));
             Console.WriteLine("Antivirus provider check: " + Hardware.Antivirus());
             var sample = new Sample { Cpu = 37, Charge = 89 };
             sample.Processes.Add(new ProcessRow { Name = "fixture-sensitive", Cpu = 12, Memory = 13 });
